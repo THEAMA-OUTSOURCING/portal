@@ -346,10 +346,22 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <div class="msg" id="bl-msg"></div>
         <div class="tbl"><table><thead><tr><th>الاسم</th><th>الرقم القومي</th><th>السبب</th><th>بواسطة</th><th></th></tr></thead><tbody id="bl-list"></tbody></table></div></details>
       </div>
+      <div class="card admin-only">
+        <h2>إضافة كابتن سويفل جديد</h2>
+        <p class="muted" style="margin-bottom:8px;">لسواق سويفل الجديد بس: الموقع والوظيفة «كابتن سائق سويفل» والنوع أساسي. الطلب بيروح للـ HR في «اعتماد الحالات ← طلبات القوة»، والكود بيطلع بعد ما الـ HR يعتمده (ولو كان شغال قبل كده بيرجع بكوده القديم).</p>
+        <div class="row" id="sw-form">
+          <input id="sw-name" aria-label="الاسم رباعي" placeholder="الاسم رباعي" style="width:240px">
+          <input id="sw-nid" aria-label="الرقم القومي" placeholder="الرقم القومي" dir="ltr" style="width:170px">
+          <input id="sw-phone" aria-label="التليفون" placeholder="التليفون" dir="ltr" style="width:140px">
+          <label>أول يوم شغل<input type="date" id="sw-day"></label>
+          <button class="btn" id="sw-add">ابعت للـ HR</button>
+        </div>
+        <div class="msg" id="sw-msg"></div>
+      </div>
       <div class="card no-view">
         <h2>رفع تعديلات كتير من إكسيل</h2>
         <p class="muted" style="margin-bottom:8px;">شيت فيه عمود <b>الكود</b>، ومعاه عمود أو أكتر من: <b>النوع</b> (أساسي / يومية / مشي)، <b>الوظيفة</b>، <b>الموقع</b>، <b>ساري من</b>، <b>ملاحظة</b>. ولعامل جديد مالوش كود: سيب الكود فاضي واكتب <b>الاسم</b> رباعي و<b>الرقم القومي</b> و<b>التليفون</b> و<b>الموقع</b> و<b>النوع</b> و<b>الوظيفة</b> (من غير بطاقة، والمشرف يرفعها بعدين). هتشوف المقارنة قبل الحفظ.
-          كل سطر بيروح طلب للـ HR (والأدمن / HR الفرع بيتم اعتماده على طول).</p>
+          كل سطر بيروح طلب للـ HR (طلب HR الفرع بيتم اعتماده على طول، وطلب الأدمن بيستنى الـ HR).</p>
         <input type="file" id="w-file" aria-label="إكسيل التعديلات" accept=".xlsx,.xls">
         <div class="msg" id="w-up-msg"></div>
         <div class="hidden" id="w-preview">
@@ -473,6 +485,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261126a"></script>
+<script type="module" src="page-plan.js?v=20261130a"></script>
 </body>
 </html>

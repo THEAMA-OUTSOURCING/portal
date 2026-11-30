@@ -1388,6 +1388,31 @@ $("w-ovr")?.addEventListener("click", async e => {
   if (!await ask("تلغي التعديل ده؟ العامل هيرجع زي ما هو في السجل.", { ok: "الغي التعديل", danger: true })) return;
   try { await deleteDoc(doc(db, "roster_overrides", code)); } catch (err) { tell("مااتلغاش: " + err.message); }
 });
+// ===== إضافة كابتن سويفل (الأدمن بس) =====
+// سويفل مالهاش مشرف يضيف من الكشف: الأدمن بيبعت طلب إضافة والـ HR يعتمده، والسيرفر (record_events.py) بيطلّع الكود
+// والشركة من الموقع (سويفل). مفيش عامل مؤقت في new_workers — سويفل مالهاش كشف ولا حضور على البوابة.
+const SWVL_SITE = "كابتن سائق سويفل";
+if ($("sw-day")) $("sw-day").value = today();
+$("sw-add")?.addEventListener("click", async () => {
+  const name = norm($("sw-name").value), nid = enDigits($("sw-nid").value).replace(/\D/g, ""), day = $("sw-day").value;
+  let phone = enDigits($("sw-phone").value).replace(/\D/g, ""); if (phone.length === 10 && phone[0] === "1") phone = "0" + phone;
+  const bad = nameParts(name) < 4 ? "الاسم لازم رباعي على الأقل." : nidCheck(nid) || (!/^01[0125][0-9]{8}$/.test(phone) ? "التليفون لازم 11 رقم ويبدأ بـ 010 / 011 / 012 / 015." : "")
+    || (!/^20\d{2}-\d{2}-\d{2}$/.test(day) ? "اختار أول يوم شغل." : "");
+  if (bad) return show($("sw-msg"), "err", bad);
+  $("sw-add").disabled = true;
+  try {
+    // طلب إضافة لسه مفتوح بنفس الرقم القومي (أي موقع): مايتبعتش تاني
+    const ex = await getDocs(query(collection(db, "worker_events"), where("nid", "==", nid), where("kind", "==", "hire")));
+    const open = ex.docs.map(d => d.data()).find(d => ["pending", "error", "approved", "returned"].includes(d.status));
+    if (open) return show($("sw-msg"), "err", `الرقم القومي ده عليه طلب إضافة لسه مفتوح (${open.site || open.branch}).`);
+    if (!await ask(`تبعت طلب إضافة كابتن سويفل للـ HR؟\n${name}\n${nid} — ${phone}\nأول يوم: ${day}`, { ok: "ابعت" })) return;
+    await addDoc(collection(db, "worker_events"), forceEv("hire", { site: SWVL_SITE, name }, { nid, phone, job: SWVL_SITE, type: "اساسي", first_day: day }));
+    ["sw-name", "sw-nid", "sw-phone"].forEach(id => $(id).value = "");
+    show($("sw-msg"), "ok", "اتبعت للـ HR — هيظهر في «اعتماد الحالات ← طلبات القوة»، والكود بعد الاعتماد في «أكواد جديدة».");
+  } catch (err) {
+    show($("sw-msg"), "err", "ماتبعتش: " + (err.code === "permission-denied" ? "مش مسموح (يمكن الرقم القومي في البلاك ليست، أو القواعد الجديدة لسه ماتنشرتش)." : err.message));
+  } finally { $("sw-add").disabled = false; }
+});
 // رفع من إكسيل
 function nidCheck(nid) {
   if (!/^[23]\d{13}$/.test(nid)) return "الرقم القومي لازم 14 رقم ويبدأ بـ 2 أو 3";
