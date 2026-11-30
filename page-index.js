@@ -834,6 +834,8 @@ async function doLogin(){
       const c = e.code || '';
       if(c==='auth/too-many-requests') fail('محاولات غلط كتير — استنى شوية وجرّب تاني');
       else if(c==='auth/network-request-failed') fail('خطأ في الاتصال، حاول تاني');
+      // اللى مشى (30-11): السيرفر بيقفل حسابه أول ما يتسجل «مشى» في السجل
+      else if(c==='auth/user-disabled') fail('الحساب ده اتقفل لأنك مسجل إنك سبت الشغل — لو ده غلط كلّم المشرف بتاعك');
       else fail('كود الموظف أو كلمة المرور غلط');
       resetBtn(); return;
     }
@@ -1257,7 +1259,10 @@ async function openMedicalCard(){
   }catch(e){
     document.getElementById('card-loading').style.display = 'none';
     document.getElementById('card-notfound').style.display = 'block';
-    document.querySelector('#card-notfound p').textContent = 'حصل خطأ أثناء تحميل البطاقة، حاول تاني';
+    // اللى مشى (30-11): الـ Rules قافلة الكارنيه من يوم ما اتسجل «مشى» (المرتب لسه ظاهر لحد ما الحساب يتقفل)
+    document.querySelector('#card-notfound p').textContent = (e && e.code === 'permission-denied')
+      ? 'البطاقة الطبية اتقفلت لأنك مسجل إنك سبت الشغل — لو ده غلط كلّم المشرف بتاعك'
+      : 'حصل خطأ أثناء تحميل البطاقة، حاول تاني';
     console.error('medical card error:', e);
   }
 }
