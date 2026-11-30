@@ -135,7 +135,9 @@ onAuthStateChanged(auth, async (user)=>{
 
   if(user && role === 'employee'){
     // حساب موظف متسجّل من زيارة قديمة (بعد refresh) — نخرّجه
-    if(firstRun && !loggedUser) await signOut(auth);
+    // لو الخروج فشل (زي DB_TIMEOUT من تخزين المتصفح) مانوقفش الصفحة — شاشة الدخول بتظهر عادي،
+    // والعامل مش هيشوف حاجة غير لما يدخل بنفسه (loggedUser فاضي)
+    if(firstRun && !loggedUser){ try{ await signOut(auth); }catch(e){ console.warn('auto sign-out failed:', e?.code || e); } }
     stopServerStatus();
     loginBox.style.display='block';
     uploadBox.style.display='none';
