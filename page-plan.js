@@ -1393,25 +1393,86 @@ $("w-ovr")?.addEventListener("click", async e => {
 // والشركة من الموقع (سويفل). مفيش عامل مؤقت في new_workers — سويفل مالهاش كشف ولا حضور على البوابة.
 const SWVL_SITE = "كابتن سائق سويفل";
 if ($("sw-day")) $("sw-day").value = today();
+// فحص كابتن واحد (الفورمة والشيت): بيرجّع {name, nid, phone, day, bad}
+function swRow(name, nidIn, phoneIn, day) {
+  name = norm(name); const nid = enDigits(nidIn).replace(/\D/g, "");
+  let phone = enDigits(phoneIn).replace(/\D/g, ""); if (phone.length === 10 && phone[0] === "1") phone = "0" + phone;
+  const bad = nameParts(name) < 4 ? "الاسم لازم رباعي على الأقل" : nidCheck(nid) || (!/^01[0125][0-9]{8}$/.test(phone) ? "التليفون لازم 11 رقم ويبدأ بـ 010 / 011 / 012 / 015" : "")
+    || (!/^20\d{2}-\d{2}-\d{2}$/.test(day) ? "أول يوم شغل فاضي أو غلط" : "");
+  return { name, nid, phone, day, bad };
+}
+// طلبات إضافة لسه مفتوحة بنفس الرقم القومي (أي موقع): مابتتبعتش تاني
+async function swOpenHire(nid) {
+  const ex = await getDocs(query(collection(db, "worker_events"), where("nid", "==", nid), where("kind", "==", "hire")));
+  return ex.docs.map(d => d.data()).find(d => ["pending", "error", "approved", "returned"].includes(d.status));
+}
+const swEvent = r => forceEv("hire", { site: SWVL_SITE, name: r.name }, { nid: r.nid, phone: r.phone, job: SWVL_SITE, type: "اساسي", first_day: r.day });
+const swErr = err => err.code === "permission-denied" ? "مش مسموح (يمكن الرقم القومي في البلاك ليست، أو القواعد الجديدة لسه ماتنشرتش)." : err.message;
 $("sw-add")?.addEventListener("click", async () => {
-  const name = norm($("sw-name").value), nid = enDigits($("sw-nid").value).replace(/\D/g, ""), day = $("sw-day").value;
-  let phone = enDigits($("sw-phone").value).replace(/\D/g, ""); if (phone.length === 10 && phone[0] === "1") phone = "0" + phone;
-  const bad = nameParts(name) < 4 ? "الاسم لازم رباعي على الأقل." : nidCheck(nid) || (!/^01[0125][0-9]{8}$/.test(phone) ? "التليفون لازم 11 رقم ويبدأ بـ 010 / 011 / 012 / 015." : "")
-    || (!/^20\d{2}-\d{2}-\d{2}$/.test(day) ? "اختار أول يوم شغل." : "");
-  if (bad) return show($("sw-msg"), "err", bad);
+  const r = swRow($("sw-name").value, $("sw-nid").value, $("sw-phone").value, $("sw-day").value);
+  if (r.bad) return show($("sw-msg"), "err", r.bad + ".");
   $("sw-add").disabled = true;
   try {
-    // طلب إضافة لسه مفتوح بنفس الرقم القومي (أي موقع): مايتبعتش تاني
-    const ex = await getDocs(query(collection(db, "worker_events"), where("nid", "==", nid), where("kind", "==", "hire")));
-    const open = ex.docs.map(d => d.data()).find(d => ["pending", "error", "approved", "returned"].includes(d.status));
+    const open = await swOpenHire(r.nid);
     if (open) return show($("sw-msg"), "err", `الرقم القومي ده عليه طلب إضافة لسه مفتوح (${open.site || open.branch}).`);
-    if (!await ask(`تبعت طلب إضافة كابتن سويفل للـ HR؟\n${name}\n${nid} — ${phone}\nأول يوم: ${day}`, { ok: "ابعت" })) return;
-    await addDoc(collection(db, "worker_events"), forceEv("hire", { site: SWVL_SITE, name }, { nid, phone, job: SWVL_SITE, type: "اساسي", first_day: day }));
+    if (!await ask(`تبعت طلب إضافة كابتن سويفل للـ HR؟\n${r.name}\n${r.nid} — ${r.phone}\nأول يوم: ${r.day}`, { ok: "ابعت" })) return;
+    await addDoc(collection(db, "worker_events"), swEvent(r));
     ["sw-name", "sw-nid", "sw-phone"].forEach(id => $(id).value = "");
     show($("sw-msg"), "ok", "اتبعت للـ HR — هيظهر في «اعتماد الحالات ← طلبات القوة»، والكود بعد الاعتماد في «أكواد جديدة».");
-  } catch (err) {
-    show($("sw-msg"), "err", "ماتبعتش: " + (err.code === "permission-denied" ? "مش مسموح (يمكن الرقم القومي في البلاك ليست، أو القواعد الجديدة لسه ماتنشرتش)." : err.message));
-  } finally { $("sw-add").disabled = false; }
+  } catch (err) { show($("sw-msg"), "err", "ماتبعتش: " + swErr(err)); }
+  finally { $("sw-add").disabled = false; }
+});
+// شيت كباتن: نفس فحص الفورمة لكل سطر، والسليم بس بيتبعت (كل واحد طلب لوحده)
+const SWX = { rows: [] };
+const swDay = v => {
+  // التاريخ رقم إكسيل (مش Date — الـ Date بتاع المكتبة بيرجع يوم لورا بفرق التوقيت)
+  if (typeof v === "number" && v > 30000 && v < 80000) { const c = XLSX.SSF.parse_date_code(v); return `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`; }
+  const t = enDigits(norm(v));
+  let m = t.match(/^(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})$/); if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})$/); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;   // يوم-شهر-سنة
+  return "";
+};
+function swRender() {
+  $("sw-list").innerHTML = SWX.rows.map(r => `<tr><td>${r.line}</td><td>${esc(r.name)}</td><td style="direction:ltr;text-align:right">${esc(r.nid)}</td>
+    <td style="direction:ltr;text-align:right">${esc(r.phone)}</td><td style="direction:ltr;text-align:right">${esc(r.day)}</td>
+    <td>${r.sent ? "<b>اتبعت</b>" : r.bad ? `<span class="c-s">${esc(r.bad)}</span>` : "جاهز"}</td></tr>`).join("");
+}
+$("sw-file")?.addEventListener("change", async e => {
+  hide($("sw-msg")); $("sw-prev").classList.add("hidden"); SWX.rows = [];
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array" });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: true });
+    const col = (r, ...names) => { const k = Object.keys(r).find(k => names.includes(norm(k))); return k === undefined ? "" : r[k]; };
+    const seen = new Set();
+    rows.forEach((r, i) => {
+      const x = swRow(col(r, "الاسم"), String(col(r, "رقم البطاقة", "الرقم القومي", "الرقم القومى", "البطاقة")),
+        String(col(r, "رقم الهاتف", "التليفون", "الموبايل", "رقم التليفون")), swDay(col(r, "بداية عمل", "أول يوم شغل", "اول يوم شغل", "تاريخ التعيين")));
+      if (!x.name && !x.nid) return;
+      if (!x.bad && seen.has(x.nid)) x.bad = "مكرر في الشيت";
+      seen.add(x.nid);
+      SWX.rows.push({ ...x, line: i + 2 });
+    });
+    if (!SWX.rows.length) return show($("sw-msg"), "err", "الشيت فاضي أو الأعمدة مش موجودة (الاسم، رقم البطاقة، رقم الهاتف، بداية عمل).");
+    show($("sw-msg"), "info", "بيتأكد من الطلبات المفتوحة…");
+    for (const r of SWX.rows.filter(r => !r.bad)) { const o = await swOpenHire(r.nid); if (o) r.bad = `عليه طلب إضافة لسه مفتوح (${o.site || o.branch})`; }
+    const okN = SWX.rows.filter(r => !r.bad).length, badN = SWX.rows.length - okN;
+    swRender(); $("sw-prev").classList.remove("hidden");
+    show($("sw-msg"), badN ? "warn" : "info", `${fmt(okN)} جاهز للإرسال` + (badN ? ` و${fmt(badN)} فيهم مشكلة ومش هيتبعتوا (السبب في الجدول).` : "."));
+  } catch (err) { show($("sw-msg"), "err", "مش قادر أقرا الملف: " + swErr(err)); }
+});
+$("sw-cancel")?.addEventListener("click", () => { SWX.rows = []; $("sw-prev").classList.add("hidden"); $("sw-file").value = ""; hide($("sw-msg")); });
+$("sw-send")?.addEventListener("click", async () => {
+  const list = SWX.rows.filter(r => !r.bad && !r.sent); if (!list.length) return show($("sw-msg"), "info", "مفيش حد جاهز للإرسال.");
+  if (!await ask(`تبعت ${fmt(list.length)} كابتن سويفل للـ HR؟`, { ok: "ابعت" })) return;
+  $("sw-send").disabled = true; const fail = [];
+  for (const r of list) {
+    try { await addDoc(collection(db, "worker_events"), swEvent(r)); r.sent = true; }
+    catch (err) { r.bad = "ماتبعتش: " + swErr(err); fail.push(r); }
+  }
+  swRender(); $("sw-send").disabled = false;
+  const sent = list.length - fail.length;
+  show($("sw-msg"), fail.length ? "warn" : "ok", `اتبعت ${fmt(sent)} للـ HR — هيظهروا في «اعتماد الحالات ← طلبات القوة».` + (fail.length ? ` و${fmt(fail.length)} ماتبعتوش (السبب في الجدول).` : ""));
 });
 // رفع من إكسيل
 function nidCheck(nid) {

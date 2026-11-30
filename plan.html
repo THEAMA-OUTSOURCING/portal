@@ -357,6 +357,12 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <button class="btn" id="sw-add">ابعت للـ HR</button>
         </div>
         <div class="msg" id="sw-msg"></div>
+        <p class="muted" style="margin:10px 0 6px;">أو ارفع شيت فيه كذا كابتن: أعمدة <b>الاسم</b> و<b>رقم البطاقة</b> (أو الرقم القومي) و<b>رقم الهاتف</b> و<b>بداية عمل</b>. هتشوفهم قبل الإرسال، وكل واحد بيروح طلب لوحده للـ HR.</p>
+        <input type="file" id="sw-file" aria-label="شيت كباتن سويفل" accept=".xlsx,.xls">
+        <div class="hidden" id="sw-prev">
+          <div class="tbl" style="margin-top:10px;"><table><thead><tr><th>سطر</th><th>الاسم</th><th>الرقم القومي</th><th>التليفون</th><th>أول يوم</th><th>الحالة</th></tr></thead><tbody id="sw-list"></tbody></table></div>
+          <div class="row" style="margin-top:10px;"><button class="btn" id="sw-send">ابعت السليم للـ HR</button><button class="btn sec" id="sw-cancel">إلغاء</button></div>
+        </div>
       </div>
       <div class="card no-view">
         <h2>رفع تعديلات كتير من إكسيل</h2>
@@ -485,6 +491,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261130a"></script>
+<script type="module" src="page-plan.js?v=20261130b"></script>
 </body>
 </html>
