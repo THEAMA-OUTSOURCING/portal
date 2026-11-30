@@ -313,18 +313,36 @@ function clientUpd(ev, dec, from, to, note) {
 
 // ===== المرضي: شيت للعميل بنفس شكله، وشيت رد بالأيام المعتمدة =====
 // القاعدة عند العميل: 10 أيام مرضى في السنة، وإصابة العمل ملهاش حد. العميل بيرد بالاستثناءات بس.
+// المراحل: الشهر الميلادي على مرحلتين — 1 → 20 و 21 → آخر الشهر. الحالة بتتصدّر من «من» بتاعتها لحد آخر المرحلة بس،
+// ورد العميل بيتطبق على الجزء ده بس: الحالة بتتقفل لحد آخر المرحلة، والباقي بيبقى حالة جديدة «في انتظار الموافقة» (امتداد لنفس الحالة).
 const branchOf = e => e.site || e.loc || e.company || "";
 const dmy = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "";
 const skTxt = e => e.sick_kind === "injury" ? "اصابة عمل" : "مرضى";
 const wKey = e => e.nid || "c:" + (e.code || e.id);
+const monthEnd = ym => { const d = new Date(ym + "-01T00:00"); d.setMonth(d.getMonth() + 1); d.setDate(0); return ymd(d); };
+const dayBefore = d => { const x = new Date(d + "T00:00"); x.setDate(x.getDate() - 1); return ymd(x); };
+function setStage(n) {
+  const ym = $("sk-month").value || ymd(new Date()).slice(0, 7);
+  $("sk-month").value = ym;
+  $("sk-from").value = ym + (n === 1 ? "-01" : "-21");
+  $("sk-to").value = n === 1 ? ym + "-20" : monthEnd(ym);
+  skPeriodCount();
+}
+$("sk-st1").onclick = () => setStage(1); $("sk-st2").onclick = () => setStage(2);
 // الفترة اللي اتختارت فوق أزرار التصدير: الحالة بتدخل لو أي يوم من مدتها (من → لحد) جوه الفترة
 const skPeriod = () => { let f = $("sk-from").value, t = $("sk-to").value; if (f && t && t < f) [f, t] = [t, f]; return { f, t }; };
 const inSkPeriod = e => { const { f, t } = skPeriod(), a = e.from || e.entry_date || "", b = e.to || a;
   return (!t || !a || a <= t) && (!f || !b || b >= f); };
-const skPeriodTxt = () => { const { f, t } = skPeriod(); return f || t ? ` (الفترة ${f ? dmy(f) : "الأول"} → ${t ? dmy(t) : "دلوقتي"})` : ""; };
-const skPeriodFile = () => { const { f, t } = skPeriod(); return f || t ? ` ${f || "الأول"} الى ${t || ymd(new Date())}` : ""; };
-const sickWaiting = g => [...LIVE_W.values()].filter(e => e.type === "sick" && groupOf(e) === g && inSkPeriod(e))
+const skPeriodTxt = () => { const { f, t } = skPeriod(); return f && t ? ` (الفترة ${dmy(f)} → ${dmy(t)})` : ""; };
+const skPeriodFile = () => { const { f, t } = skPeriod(); return f && t ? ` ${f} الى ${t}` : ""; };
+// آخر يوم من الحالة في المرحلة دي: «لحد» بتاعتها أو آخر المرحلة (أيهما أقرب)
+const skCut = e => { const { t } = skPeriod(), to = e.to || e.from; return t && to > t ? t : to; };
+const skDays = e => workDays(e.from, skCut(e));
+const needPeriod = () => { const { f, t } = skPeriod(); if (f && t) return false; show($("sk-msg"), "err", "اختار المرحلة الأول: الشهر، وبعدين «المرحلة الأولى» أو «المرحلة التانية»."); return true; };
+const sickWaiting = g => [...LIVE_W.values()].filter(e => e.type === "sick" && e.from && groupOf(e) === g && inSkPeriod(e))
   .sort((a, b) => branchOf(a).localeCompare(branchOf(b)) || String(a.name).localeCompare(String(b.name)) || String(a.from).localeCompare(String(b.from)));
+const cutNote = list => { const n = list.filter(e => skCut(e) < (e.to || e.from)).length;
+  return n ? `\n${n} حالة مكملة بعد ${dmy(skPeriod().t)} — اتحسبت لحد آخر المرحلة بس، والباقي هيفضل «في انتظار الموافقة» للمرحلة الجاية لما ترفع رد العميل.` : ""; };
 function sheetOut(aoa, cols, name, fname) {
   const ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = cols.map(w => ({ wch: w }));
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; XLSX.utils.book_append_sheet(wb, ws, name);
@@ -332,14 +350,14 @@ function sheetOut(aoa, cols, name, fname) {
 }
 const SK_HEAD = ["رقم الطلب", "المورد", "اسم المريض", "الفرع", "الوظيفة", "سبب الحالة المرضية", "تاريخ التعيين", "من", "الى", "عدد الايام", "المستشفى", "الرقم القومى", "نوع الحالة", "ملاحظات"];
 async function exportSick(g) {
+  if (needPeriod()) return;
   const list = sickWaiting(g);
   if (!list.length) return show($("sk-msg"), "info", `مفيش مرضي مستني رد ${GROUP_AR[g]}${skPeriodTxt()}.`);
   const miss = list.filter(e => !e.cause || !e.hospital);
-  const total = list.reduce((t, e) => t + (+e.days || 0), 0);
-  const rows = list.map(e => [e.id, "تيما", e.name || "", branchOf(e), e.job || "", e.cause || "", dmy(e.hire_date || ""), dmy(e.from), dmy(e.to || e.from),
-    +e.days || 0, e.hospital || "", String(e.nid || ""), skTxt(e), e.sick_kind === "injury" ? "اصابة عمل بمحضر مختوم" : (e.reason || "")]);
-  const today = ymd(new Date());
-  sheetOut([SK_HEAD, ...rows, ["", "", "", "", "", "", "", "", "الاجمالى", total]], [12, 7, 30, 14, 14, 34, 12, 11, 11, 9, 16, 17, 11, 22], "المرضى", `مرضى ${GROUP_AR[g]}${skPeriodFile() || " " + today}.xlsx`);
+  const total = list.reduce((t, e) => t + skDays(e), 0);
+  const rows = list.map(e => [e.id, "تيما", e.name || "", branchOf(e), e.job || "", e.cause || "", dmy(e.hire_date || ""), dmy(e.from), dmy(skCut(e)),
+    skDays(e), e.hospital || "", String(e.nid || ""), skTxt(e), e.sick_kind === "injury" ? "اصابة عمل بمحضر مختوم" : (e.reason || "")]);
+  sheetOut([SK_HEAD, ...rows, ["", "", "", "", "", "", "", "", "الاجمالى", total]], [12, 7, 30, 14, 14, 34, 12, 11, 11, 9, 16, 17, 11, 22], "المرضى", `مرضى ${GROUP_AR[g]}${skPeriodFile()}.xlsx`);
   const notSent = list.filter(e => !e.sent_at);
   try {
     for (let i = 0; i < notSent.length; i += 400) {
@@ -347,36 +365,36 @@ async function exportSick(g) {
       notSent.slice(i, i + 400).forEach(e => b.update(doc(db, "hr_events", e.id), { sent_at: serverTimestamp(), sent_email: actorEmail(auth.currentUser) }));
       await b.commit();
     }
-    show($("sk-msg"), miss.length ? "err" : "ok", `اتصدّر ${list.length} حالة مرضي لـ ${GROUP_AR[g]}${skPeriodTxt()} — ${cnt(total, "يوم")}.`
+    show($("sk-msg"), miss.length ? "err" : "ok", `اتصدّر ${list.length} حالة مرضي لـ ${GROUP_AR[g]}${skPeriodTxt()} — ${cnt(total, "يوم")}.` + cutNote(list)
       + (miss.length ? `\nخلي بالك: ${miss.length} حالة ناقصها السبب أو المستشفى: ` + miss.slice(0, 10).map(e => e.name).join("، ") : ""));
   } catch (e) { show($("sk-msg"), "err", "الملف اتصدّر، بس ماتعلّمتش إنها اتبعتت: " + e.message); }
 }
 const SKR_HEAD = ["رقم الطلب", "اسم المريض", "الرقم القومى", "الفرع", "من", "الى", "نوع الحالة", "عدد الايام", "Limit", "الايام المعتمدة"];
 function replySheet(g) {
+  if (needPeriod()) return;
   const list = sickWaiting(g);
   if (!list.length) return show($("sk-msg"), "info", `مفيش مرضي مستني رد ${GROUP_AR[g]}${skPeriodTxt()}.`);
-  const total = list.reduce((t, e) => t + (+e.days || 0), 0);
-  const rows = list.map(e => [e.id, e.name || "", String(e.nid || ""), branchOf(e), dmy(e.from), dmy(e.to || e.from), skTxt(e), +e.days || 0, "", +e.days || 0]);
-  sheetOut([SKR_HEAD, ...rows, ["", "", "", "", "", "", "الاجمالى", total, "", total]], [12, 30, 17, 14, 11, 11, 11, 9, 8, 12], "رد العميل", `رد مرضى ${GROUP_AR[g]}${skPeriodFile() || " " + ymd(new Date())}.xlsx`);
-  show($("sk-msg"), "info", `نزل شيت الرد (${list.length} حالة${skPeriodTxt()}). عدّل «الأيام المعتمدة» للحالات اللي في رد العميل بس، وارفعه.`);
+  const total = list.reduce((t, e) => t + skDays(e), 0);
+  const rows = list.map(e => [e.id, e.name || "", String(e.nid || ""), branchOf(e), dmy(e.from), dmy(skCut(e)), skTxt(e), skDays(e), "", skDays(e)]);
+  sheetOut([SKR_HEAD, ...rows, ["", "", "", "", "", "", "الاجمالى", total, "", total]], [12, 30, 17, 14, 11, 11, 11, 9, 8, 12], "رد العميل", `رد مرضى ${GROUP_AR[g]}${skPeriodFile()}.xlsx`);
+  show($("sk-msg"), "info", `نزل شيت الرد (${list.length} حالة${skPeriodTxt()}). عدّل «الأيام المعتمدة» للحالات اللي في رد العميل بس، وارفعه. ماتغيّرش «من» و«الى».` + cutNote(list));
 }
 // كام حالة في الفترة دي لكل عميل (بيتحدث مع تغيير التاريخ)
 function skPeriodCount() {
   const n = g => sickWaiting(g).length, { f, t } = skPeriod();
-  $("sk-period").textContent = f || t
+  $("sk-period").textContent = f && t
     ? `في الفترة دي: بيبسي والإمداد ${n("pepsi")} حالة — شيبسي ${n("chipsy")} حالة`
-    : "من غير فترة = كل المرضي المستني رد العميل";
+    : "اختار المرحلة الأول";
 }
 $("sk-from").onchange = skPeriodCount; $("sk-to").onchange = skPeriodCount;
-$("sk-clear").onclick = () => { $("sk-from").value = ""; $("sk-to").value = ""; skPeriodCount(); };
 $("sk-exp-pepsi").onclick = () => exportSick("pepsi");
 $("sk-exp-chipsy").onclick = () => exportSick("chipsy");
 $("sk-rep-pepsi").onclick = () => replySheet("pepsi");
 $("sk-rep-chipsy").onclick = () => replySheet("chipsy");
-// الأيام المعتمدة لكل عامل = مجموع اللي مكتوب في سطوره، وبتتوزّع على فتراته من الأقدم
-function spread(evs, total) {
+// الأيام المعتمدة لكل عامل = مجموع اللي مكتوب في سطوره، وبتتوزّع على فتراته من الأقدم (كل فترة لحد أيامها في المرحلة)
+function spread(items, total) {
   let left = total; const out = new Map();
-  [...evs].sort((a, b) => String(a.from).localeCompare(String(b.from))).forEach(e => { const a = Math.min(left, +e.days || 0); out.set(e.id, a); left -= a; });
+  [...items].sort((a, b) => String(a.ev.from).localeCompare(String(b.ev.from))).forEach(x => { const a = Math.min(left, x.sd); out.set(x.ev.id, a); left -= a; });
   return out;
 }
 let SKROWS = [];
@@ -397,12 +415,12 @@ $("sk-file").onchange = async () => {
   SKROWS = []; SKSUM = ""; $("sk-save").disabled = true;
   const f = $("sk-file").files[0]; if (!f) return;
   try {
-    const wb = XLSX.read(await f.arrayBuffer());
+    const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true });
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
     const H = (rows[0] || []).map(h => anorm(h));
     const col = re => H.findIndex(h => re.test(h));
-    const iId = col(/رقم الطلب/), iA = col(/الايام المعتمد/), iL = col(/^limit$/i);
-    if (iId < 0 || iA < 0) return show($("sk-msg"), "err", "ده مش شيت الرد اللي نزل من هنا (مش لاقي «رقم الطلب» أو «الايام المعتمدة»).");
+    const iId = col(/رقم الطلب/), iA = col(/الايام المعتمد/), iL = col(/^limit$/i), iTo = col(/^الى$/);
+    if (iId < 0 || iA < 0 || iTo < 0) return show($("sk-msg"), "err", "ده مش شيت الرد اللي نزل من هنا (مش لاقي «رقم الطلب» أو «الى» أو «الايام المعتمدة»).");
     const bad = [], seen = new Set(), groups = new Map();
     rows.slice(1).forEach((r, i) => {
       const id = String(r[iId] || "").trim(); if (!id) return;   // سطر الإجمالي
@@ -411,46 +429,136 @@ $("sk-file").onchange = async () => {
       const ev = LIVE_W.get(id);
       if (!ev) return bad.push(`${line}: الحالة دي مش مستنية رد العميل: تم تسجيل ردها قبل كده، أو تم ردها لـ HR تيما`);
       if (ev.type !== "sick") return bad.push(`${line}: دي مش حالة مرضي`);
+      // «الى» في شيت الرد = آخر يوم في المرحلة اللي العميل رد عليها (الباقي بيفضل مستني)
+      const cut = toISO(r[iTo]), evTo = ev.to || ev.from;
+      if (!ev.from || !cut || cut < ev.from || cut > evTo) return bad.push(`${line}: «الى» لازم تاريخ بين ${dmy(ev.from)} و ${dmy(evTo)} — ماتغيّرهاش في شيت الرد`);
       const a = numOf(r[iA]), lim = iL >= 0 ? numOf(r[iL]) : null;
       if (Number.isNaN(a)) return bad.push(`${line}: «الأيام المعتمدة» لازم رقم صحيح`);
       if (Number.isNaN(lim)) return bad.push(`${line}: الـ Limit لازم رقم (أو فاضي)`);
-      const k = wKey(ev); if (!groups.has(k)) groups.set(k, { evs: [], vals: [], lim: null });
-      const gr = groups.get(k); gr.evs.push(ev); gr.vals.push(a); if (lim != null) gr.lim = lim;
+      const k = wKey(ev); if (!groups.has(k)) groups.set(k, { items: [], vals: [], lim: null });
+      const gr = groups.get(k); gr.items.push({ ev, cut, sd: workDays(ev.from, cut) }); gr.vals.push(a); if (lim != null) gr.lim = lim;
     });
     for (const gr of groups.values()) {
-      const name = gr.evs[0].name, max = gr.evs.reduce((t, e) => t + (+e.days || 0), 0);
+      const name = gr.items[0].ev.name, max = gr.items.reduce((t, x) => t + x.sd, 0);
       if (gr.vals.every(v => v == null)) { bad.push(`${name}: «الأيام المعتمدة» فاضية`); continue; }
       const T = gr.vals.reduce((t, v) => t + (v || 0), 0);
-      if (T > max) { bad.push(`${name}: معتمد ${T} وهو طالب ${max} بس`); continue; }
-      spread(gr.evs, T).forEach((a, id) => { const ev = gr.evs.find(e => e.id === id); SKROWS.push({ ev, a, lim: gr.lim }); });
+      if (T > max) { bad.push(`${name}: معتمد ${T} وهو طالب ${max} بس في المرحلة دي`); continue; }
+      spread(gr.items, T).forEach((a, id) => { const x = gr.items.find(y => y.ev.id === id); SKROWS.push({ ...x, a, lim: gr.lim }); });
     }
     if (bad.length) { SKROWS = []; return show($("sk-msg"), "err", `الشيت فيه ${bad.length} مشكلة — صلّحها وارفعه تاني (مفيش حاجة اتحفظت):\n` + bad.slice(0, 25).join("\n")); }
-    const full = SKROWS.filter(x => x.a === +x.ev.days).length, zero = SKROWS.filter(x => x.a === 0).length, part = SKROWS.length - full - zero;
-    const req = SKROWS.reduce((t, x) => t + (+x.ev.days || 0), 0), sum = SKROWS.reduce((t, x) => t + x.a, 0);
-    SKSUM = `${SKROWS.length} حالة: ${full} معتمدة كاملة — ${part} جزئي — ${zero} مرفوضة. المطلوب ${cnt(req, "يوم")}، والمعتمد ${cnt(sum, "يوم")} (خ ${cnt(req - sum, "يوم")}).`;
+    const full = SKROWS.filter(x => x.a === x.sd).length, zero = SKROWS.filter(x => x.a === 0).length, part = SKROWS.length - full - zero;
+    const req = SKROWS.reduce((t, x) => t + x.sd, 0), sum = SKROWS.reduce((t, x) => t + x.a, 0);
+    const nCut = SKROWS.filter(x => x.cut < (x.ev.to || x.ev.from)).length;
+    SKSUM = `${SKROWS.length} حالة: ${full} معتمدة كاملة — ${part} جزئي — ${zero} مرفوضة. المطلوب ${cnt(req, "يوم")}، والمعتمد ${cnt(sum, "يوم")} (خ ${cnt(req - sum, "يوم")}).`
+      + (nCut ? `\n${nCut} حالة مكملة بعد المرحلة — هتتقفل لحد آخر المرحلة، والباقي هيفضل «في انتظار الموافقة».` : "");
     const { t } = skCheck();
     show($("sk-msg"), t != null && t === sum ? "ok" : "info", SKSUM + (t == null ? "\nاكتب الإجمالي اللي في إيميل العميل عشان تقدر تحفظ." : t !== sum ? `\nالإجمالي مش مطابق: الشيت ${sum} وإيميل العميل ${t}.` : "\nالإجمالي مطابق ✓"));
   } catch (e) { show($("sk-msg"), "err", "الملف ماتقراش: " + e.message); }
 };
-// رد العميل على حالة مرضي: بتتقفل «معتمد» بعدد الأيام المعتمدة (حتى لو 0) عشان باقي الأيام تتسجل خ في الحضور
-function sickClientUpd(ev, a, lim, note) {
-  const u = auth.currentUser, d = +ev.days || 0;
+// رد العميل على حالة مرضي (أو على جزء منها في المرحلة): بتتقفل «معتمد» بعدد الأيام المعتمدة (حتى لو 0) عشان باقي أيام المرحلة تتسجل خ في الحضور
+function sickClientUpd(ev, a, lim, note, d = +ev.days || 0) {
+  const u = auth.currentUser;
   const upd = { status: "approved", approved_days: a, decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(),
     client: { decision: a >= d ? "approved" : a === 0 ? "rejected" : "partial", approved_days: a, note: note || "", by_email: actorEmail(u) } };
   if (lim != null) upd.client_limit = lim;
   return upd;
 }
+// الحالة الأصلية بتتقفل لحد آخر المرحلة، ومدتها الأصلية بتتحفظ في original
+const origOf = ev => ev.original || { type: ev.type, from: ev.from || "", to: ev.to || ev.from || "", entry_date: ev.entry_date || "" };
+// جزء من الحالة بعد آخر المرحلة: حالة جديدة «في انتظار الموافقة» — نفس العامل والنوع والسبب والمستشفى،
+// وامتداد للجزء اللي قبله (extends) من غير صور ولا محضر جديد. رقمها = رقم الحالة الأصلية + «من» بتاعتها
+const REST_KEYS = ["company", "loc", "site", "nid", "code", "name", "job", "type", "kind", "type_ar", "sick_kind", "cause", "hospital", "reason", "client_group"];
+function restOf(ev, from, to, u, today) {
+  const root = ev.split_from || ev.id;
+  const data = Object.fromEntries(REST_KEYS.filter(k => ev[k] != null && ev[k] !== "").map(k => [k, ev[k]]));
+  Object.assign(data, { source: "split", from, to, days: String(workDays(from, to)), extends: ev.id, split_from: root, entry_date: today,
+    status: "client_wait", client_group: ev.client_group || groupOf(ev), hr_ok_by: u.uid, hr_ok_email: actorEmail(u), hr_ok_at: serverTimestamp(),
+    by_email: actorEmail(u), uploaded_by: u.uid, created_at: serverTimestamp() });
+  return { id: `${root}__${from}`, data };
+}
+// الكتابة على دفعات: لحد 400 كتابة في الدفعة، ولحد 15 تقسيم — الـ Rules بتقرا الحالة الأصلية مع كل تقسيم، وليها حد 20 قراية في الدفعة
+async function commitChunks(items, isSplit, write, prog) {
+  let b = writeBatch(db), w = 0, s = 0, inB = 0;
+  for (const x of items) {
+    const sp = isSplit(x);
+    if (inB && (w + (sp ? 2 : 1) > 400 || (sp && s >= 15))) { await b.commit(); prog.n += inB; b = writeBatch(db); w = s = inB = 0; }
+    write(b, x); w += sp ? 2 : 1; s += sp ? 1 : 0; inB++;
+  }
+  if (inB) { await b.commit(); prog.n += inB; }
+}
 $("sk-save").onclick = async () => {
   const { t, sum } = skCheck(); if (t !== sum) return;
-  $("sk-save").disabled = true; let n = 0;
+  $("sk-save").disabled = true;
+  const u = auth.currentUser, today = ymd(new Date()), prog = { n: 0 };
+  const isSplit = x => x.cut < (x.ev.to || x.ev.from), nRest = SKROWS.filter(isSplit).length;
   try {
-    for (let i = 0; i < SKROWS.length; i += 400) {
-      const b = writeBatch(db);
-      SKROWS.slice(i, i + 400).forEach(x => b.update(doc(db, "hr_events", x.ev.id), sickClientUpd(x.ev, x.a, x.lim, "")));
-      await b.commit(); n += Math.min(400, SKROWS.length - i);
-    }
-    show($("sk-msg"), "ok", `اتسجل رد العميل على ${n} حالة مرضي — ${cnt(sum, "يوم")} معتمد.`); SKROWS = []; $("sk-file").value = ""; $("sk-total").value = "";
-  } catch (e) { show($("sk-msg"), "err", `اتسجل ${n} ووقف عند خطأ: ` + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message)); }
+    await commitChunks(SKROWS, isSplit, (b, x) => {
+      const upd = sickClientUpd(x.ev, x.a, x.lim, "", x.sd);
+      if (isSplit(x)) {
+        Object.assign(upd, { to: x.cut, days: String(x.sd), original: origOf(x.ev) });
+        const r = restOf(x.ev, dayAfter(x.cut), x.ev.to || x.ev.from, u, today);
+        b.set(doc(db, "hr_events", r.id), r.data);
+      }
+      b.update(doc(db, "hr_events", x.ev.id), upd);
+    }, prog);
+    show($("sk-msg"), "ok", `اتسجل رد العميل على ${prog.n} حالة مرضي — ${cnt(sum, "يوم")} معتمد.` + (nRest ? `\n${nRest} حالة مكملة بعد المرحلة: باقيها بقى «في انتظار الموافقة» للمرحلة الجاية.` : ""));
+    SKROWS = []; $("sk-file").value = ""; $("sk-total").value = "";
+  } catch (e) { show($("sk-msg"), "err", `اتسجل ${prog.n} ووقف عند خطأ: ` + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message)); }
+};
+
+// ===== تصليح المرضي اللي اتقفل كله على رد مرحلة واحدة (قبل تقسيم المراحل) — للادمن بس =====
+// المرحلة = اللي مختارة فوق (اللي العميل رد عليها). الحالة بتدخل لو: معتمدة، مرضي بيبسي/شيبسي، داخلة المرحلة ومكملة بعدها،
+// ورد العميل اتسجل بعد آخر المرحلة. التصليح: الحالة بتتقفل لحد آخر المرحلة — اللي قبل المرحلة معتمد كامل (خلص قبل كده)
+// والمرحلة بعدد الأيام اللي العميل اعتمدها (أول N يوم) — والباقي حالة جديدة «في انتظار الموافقة».
+let FIX = [];
+$("sk-fix-scan").onclick = async () => {
+  FIX = []; $("sk-fix-go").disabled = true; $("sk-fix-out").innerHTML = "";
+  const { f, t } = skPeriod();
+  if (!f || !t) return show($("sk-fix-msg"), "err", "اختار فوق المرحلة اللي العميل رد عليها الأول (الشهر + المرحلة).");
+  show($("sk-fix-msg"), "info", "بيدوّر...");
+  try {
+    const sn = await getDocs(evQ(where("status", "==", "approved"), where("type", "==", "sick")));
+    sn.forEach(d => {
+      const e = { id: d.id, ...d.data() }, to = e.to || e.from;
+      if (!needsClient(e) || !e.from || e.from > t || to <= t) return;
+      const dec = e.decided_at?.toDate ? ymd(e.decided_at.toDate()) : "";
+      if (!dec || dec <= t) return;
+      const had = e.approved_days != null && e.approved_days !== "" ? +e.approved_days : (+e.days || 0);
+      const aDays = e.from < f ? workDays(e.from, dayBefore(f)) : 0, bFrom = e.from < f ? f : e.from, bDays = workDays(bFrom, t);
+      const bOk = Math.min(had, bDays), restFrom = dayAfter(t);
+      FIX.push({ e, had, aDays, aWas: Math.min(had, aDays), bFrom, bDays, bOk, ok: aDays + bOk, days: workDays(e.from, t), restFrom, restTo: to, restDays: workDays(restFrom, to) });
+    });
+    FIX.sort((a, b) => branchOf(a.e).localeCompare(branchOf(b.e)) || String(a.e.name).localeCompare(String(b.e.name)));
+    if (!FIX.length) return show($("sk-fix-msg"), "info", `مفيش حالات محتاجة تصليح على المرحلة ${dmy(f)} → ${dmy(t)}.`);
+    const red = s => `<b style="color:#a32d2d">${s}</b>`;
+    $("sk-fix-out").innerHTML = `<table class="tbl" style="font-size:12px;"><thead><tr><th>الاسم</th><th>الموقع</th><th>النوع</th><th>دلوقتي</th><th>قبل المرحلة (معتمد كامل)</th><th>المرحلة</th><th>الباقي (في انتظار الموافقة)</th></tr></thead><tbody>`
+      + FIX.map(x => `<tr><td>${esc(x.e.name || "")}</td><td>${esc(branchOf(x.e))}</td><td>${esc(skTxt(x.e))}</td>
+        <td>${esc(dTxt(x.e.from))} → ${esc(dTxt(x.restTo))}<br>معتمد ${x.had} من ${esc(x.e.days)}</td>
+        <td>${x.aDays ? `${esc(dTxt(x.e.from))} → ${esc(dTxt(dayBefore(f)))} — ${x.aDays} يوم` + (x.aWas < x.aDays ? `<br>${red(`كان ظاهر ${x.aWas} م بس — هيبقى ${x.aDays}`)}` : "") : "—"}</td>
+        <td>${esc(dTxt(x.bFrom))} → ${esc(dTxt(t))}<br>معتمد ${x.bOk} من ${x.bDays}</td>
+        <td>${esc(dTxt(x.restFrom))} → ${esc(dTxt(x.restTo))} — ${x.restDays} يوم</td></tr>`).join("") + `</tbody></table>`;
+    show($("sk-fix-msg"), "info", `${FIX.length} حالة. راجع الجدول — الأحمر معناه إن أيام قبل المرحلة كانت ظاهرة خ وهتبقى م.`);
+    $("sk-fix-go").disabled = false;
+  } catch (e) { show($("sk-fix-msg"), "err", "مش قادر أقرا الحالات: " + e.message); }
+};
+$("sk-fix-go").onclick = async () => {
+  const { t } = skPeriod(); if (!FIX.length || !t) return;
+  if (!(await ask(`تصلّح ${FIX.length} حالة مرضي على المرحلة اللي آخرها ${dmy(t)}؟`, { ok: "صلّح" }))) return;
+  $("sk-fix-go").disabled = true;
+  const u = auth.currentUser, today = ymd(new Date()), prog = { n: 0 };
+  try {
+    await commitChunks(FIX, () => true, (b, x) => {
+      const e = x.e;
+      b.update(doc(db, "hr_events", e.id), { to: t, days: String(x.days), approved_days: x.ok, original: origOf(e),
+        decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(),
+        client: { ...(e.client || {}), decision: x.ok >= x.days ? "approved" : x.ok === 0 ? "rejected" : "partial", approved_days: x.ok } });
+      const r = restOf(e, x.restFrom, x.restTo, u, today);
+      b.set(doc(db, "hr_events", r.id), r.data);
+    }, prog);
+    const n = prog.n;
+    show($("sk-fix-msg"), "ok", `اتصلّح ${n} حالة — الباقي بعد ${dmy(t)} بقى «في انتظار الموافقة».`);
+    FIX = []; $("sk-fix-out").innerHTML = ""; skPeriodCount();
+  } catch (e) { show($("sk-fix-msg"), "err", `اتصلّح ${prog.n} ووقف عند خطأ: ` + (e.code === "permission-denied" ? "الـ Rules مش سامحة بالكتابة دي — اتأكد إن القواعد الجديدة اتنشرت." : e.message)); }
 };
 
 // ===== تصحيح نوع الإجازة: ج (ليه رصيد) / خ (ملوش رصيد) =====
@@ -568,6 +676,7 @@ onAuthStateChanged(auth, async user => {
   SCOPED = role === "hr" && Array.isArray(claims.sites) && claims.sites.length ? claims.sites : null;
   $("client-card").classList.toggle("hidden", !!SCOPED);
   $("tab-client").classList.toggle("hidden", !!SCOPED);
+  $("sk-fix").classList.toggle("hidden", role !== "admin");
   if (SCOPED) $("scope-note").textContent = "حسابك ليه الفروع دي بس: " + SCOPED.join("، ") + ".";
   // المشاهد (viewer): يشوف الحالات وصورها بس — من غير رفع ولا اعتماد ولا تصدير للعميل
   VIEW = role === "viewer";

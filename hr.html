@@ -183,17 +183,28 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
       <summary><h2>مرحلة العميل — المرضي (بيبسي والإمداد / شيبسي)</h2></summary>
       <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">المرضي اللي HR تيما وافق عليه لعمال بيبسي والإمداد وشيبسي بيستنى هنا رد العميل. وتقدر كمان تسجّل قرار العميل يدوي على كل حالة تحت. الإجازات والاستقالات بيتم اعتمادها من HR تيما على طول.</p><p class="muted" style="margin-bottom:6px;">1) صدّر شيت المرضي وابعته للعميل. 2) لما العميل يرد، نزّل «شيت الرد» وعدّل فيه «الأيام المعتمدة» للحالات اللي العميل غيّرها بس (والـ Limit لو باعته)، واكتب الإجمالي اللي في إيميله وارفعه.
         لو العامل ليه أكتر من فترة، اكتب الإجمالي في أول سطر وفضّي الباقي — بيتوزّع من الأقدم. الأيام المعتمدة = م، والباقي = خ.</p></details>
+      <p class="muted" style="margin-bottom:6px;font-size:13px;">المرضي مع العميل بالشهر الميلادي على مرحلتين: من 1 لـ 20، ومن 21 لآخر الشهر. الحالة اللي مكملة بعد آخر المرحلة بتتصدّر لحد آخر المرحلة بس، ولما رد العميل يتحفظ الباقي بيفضل «في انتظار الموافقة» للمرحلة الجاية.</p>
+      <div class="row" style="margin-bottom:6px;align-items:flex-end;">
+        <label class="f">الشهر<input type="month" id="sk-month"></label>
+        <button class="btn sec small" id="sk-st1" type="button">المرحلة الأولى (1 → 20)</button>
+        <button class="btn sec small" id="sk-st2" type="button">المرحلة التانية (21 → آخر الشهر)</button></div>
       <div class="row" style="margin-bottom:6px;align-items:flex-end;">
         <label class="f">الفترة من<input type="date" id="sk-from"></label>
         <label class="f">لحد<input type="date" id="sk-to"></label>
-        <button class="btn sec small" id="sk-clear" type="button">كل الفترات</button>
-        <span class="muted" id="sk-period" style="font-size:13px;">من غير فترة = كل المرضي المستني رد العميل</span></div>
+        <span class="muted" id="sk-period" style="font-size:13px;">اختار المرحلة الأول</span></div>
       <div class="row"><button class="btn sec" id="sk-exp-pepsi">تصدير مرضي بيبسي والإمداد</button><button class="btn sec" id="sk-exp-chipsy">تصدير مرضي شيبسي</button>
         <button class="btn sec" id="sk-rep-pepsi">شيت الرد — بيبسي والإمداد</button><button class="btn sec" id="sk-rep-chipsy">شيت الرد — شيبسي</button></div>
       <div class="row" style="margin-top:8px;"><input type="file" id="sk-file" aria-label="إكسيل رد العميل على المرضي" accept=".xlsx,.xls" style="max-width:300px">
         <label class="f">إجمالي الأيام المعتمدة في إيميل العميل<input type="number" id="sk-total" min="0" style="width:120px;"></label>
         <button class="btn" id="sk-save" disabled>احفظ رد العميل</button></div>
       <div class="msg" id="sk-msg" style="white-space:pre-line;"></div>
+      <div id="sk-fix" class="hidden" style="margin-top:14px;">
+        <h2>تصليح مرضي اتقفل كله على رد مرحلة واحدة</h2>
+        <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:6px;">قبل التعديل، رد العميل كان بيقفل الحالة كلها حتى لو مكملة بعد آخر المرحلة. اختار المرحلة اللي العميل رد عليها فوق (مثلاً نوفمبر — المرحلة الأولى)، ودوس «راجع». كل حالة بتتقسم: اللي قبل المرحلة معتمد كامل، والمرحلة نفسها بعدد الأيام اللي العميل اعتمدها، والباقي «في انتظار الموافقة». مفيش حاجة بتتحفظ غير لما تراجع الجدول وتدوس «صلّح».</p></details>
+        <div class="row"><button class="btn sec" id="sk-fix-scan" type="button">راجع</button><button class="btn" id="sk-fix-go" type="button" disabled>صلّح الحالات دي</button></div>
+        <div id="sk-fix-out" style="overflow-x:auto;margin-top:8px;"></div>
+        <div class="msg" id="sk-fix-msg" style="white-space:pre-line;"></div>
+      </div>
       <div id="old-lv" class="hidden" style="margin-top:14px;">
         <h2>إجازات قديمة كانت مستنية العميل</h2>
         <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:6px;">الإجازة مابقتش بتستنى رد العميل. الإجازات دي اتوافق عليها من HR تيما قبل التعديل — اعتمدها مرة واحدة.</p></details>
@@ -231,6 +242,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261126a"></script>
+<script type="module" src="page-hr.js?v=20261130a"></script>
 </body>
 </html>
