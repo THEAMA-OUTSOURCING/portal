@@ -506,57 +506,58 @@ $("sk-save").onclick = async () => {
   } catch (e) { show($("sk-msg"), "err", `اتسجل ${prog.n} ووقف عند خطأ: ` + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message)); }
 };
 
-// ===== تصليح المرضي اللي اتقفل كله على رد مرحلة واحدة (قبل تقسيم المراحل) — للادمن بس =====
-// المرحلة = اللي مختارة فوق (اللي العميل رد عليها). الحالة بتدخل لو: معتمدة، مرضي بيبسي/شيبسي، داخلة المرحلة ومكملة بعدها،
-// ورد العميل اتسجل بعد آخر المرحلة. التصليح: الحالة بتتقفل لحد آخر المرحلة — اللي قبل المرحلة معتمد كامل (خلص قبل كده)
-// والمرحلة بعدد الأيام اللي العميل اعتمدها (أول N يوم) — والباقي حالة جديدة «في انتظار الموافقة».
+// ===== تصليح المرضي اللي اتقفل كله على رد واحد (قبل تقسيم المراحل) — للادمن بس =====
+// الاعتماد مع العميل بالشهر الميلادي: كل حالة معتمدة داخلة الشهر اللي مختار فوق ولسه فيها أيام مش معتمدة
+// بتتقفل عند آخر يوم معتمد (أول N يوم شغل زي ما الحضور بيحسبها)، والباقي بيبقى حالة جديدة «في انتظار الموافقة» ويطلع في التصدير.
+// الأيام اللي قبل الشهر ماتتغيرش (لو آخر يوم معتمد قبل الشهر، الحالة بتتقفل في آخر يوم في الشهر اللي قبله بنفس عدد المعتمد).
+const nthDay = (f, N) => { if (N <= 0) return dayBefore(f); let n = 0; for (let d = new Date(f + "T00:00"); ; d.setDate(d.getDate() + 1)) if (d.getDay() !== 5 && ++n === N) return ymd(d); };
 let FIX = [];
 $("sk-fix-scan").onclick = async () => {
   FIX = []; $("sk-fix-go").disabled = true; $("sk-fix-out").innerHTML = "";
-  const { f, t } = skPeriod();
-  if (!f || !t) return show($("sk-fix-msg"), "err", "اختار فوق المرحلة اللي العميل رد عليها الأول (الشهر + المرحلة).");
+  const ym = $("sk-month").value;
+  if (!ym) return show($("sk-fix-msg"), "err", "اختار الشهر الأول (فوق).");
+  const mf = ym + "-01", mt = monthEnd(ym), prev = dayBefore(mf);
   show($("sk-fix-msg"), "info", "بيدوّر...");
   try {
     const sn = await getDocs(evQ(where("status", "==", "approved"), where("type", "==", "sick")));
     sn.forEach(d => {
       const e = { id: d.id, ...d.data() }, to = e.to || e.from;
-      if (!needsClient(e) || !e.from || e.from > t || to <= t) return;
-      const dec = e.decided_at?.toDate ? ymd(e.decided_at.toDate()) : "";
-      if (!dec || dec <= t) return;
-      const had = e.approved_days != null && e.approved_days !== "" ? +e.approved_days : (+e.days || 0);
-      const aDays = e.from < f ? workDays(e.from, dayBefore(f)) : 0, bFrom = e.from < f ? f : e.from, bDays = workDays(bFrom, t);
-      const bOk = Math.min(had, bDays), restFrom = dayAfter(t);
-      FIX.push({ e, had, aDays, aWas: Math.min(had, aDays), bFrom, bDays, bOk, ok: aDays + bOk, days: workDays(e.from, t), restFrom, restTo: to, restDays: workDays(restFrom, to) });
+      if (!needsClient(e) || !e.from || e.from > mt || to < mf) return;
+      const N = e.approved_days != null && e.approved_days !== "" ? +e.approved_days : (+e.days || 0);
+      let cut = nthDay(e.from, N);
+      if (e.from < mf && cut < prev) cut = prev;                 // اللي قبل الشهر بيفضل زي ما هو
+      if (cut < e.from || cut >= to || cut >= mt) return;        // اترفضت كلها في الشهر، أو معتمدة كلها
+      const restFrom = dayAfter(cut), restDays = workDays(restFrom, to);
+      if (!restDays) return;                                      // الباقي جمعة بس
+      const days = workDays(e.from, cut);
+      FIX.push({ e, N, cut, days, ok: Math.min(N, days), restFrom, restTo: to, restDays, inMonth: workDays(restFrom, to < mt ? to : mt) });
     });
     FIX.sort((a, b) => branchOf(a.e).localeCompare(branchOf(b.e)) || String(a.e.name).localeCompare(String(b.e.name)));
-    if (!FIX.length) return show($("sk-fix-msg"), "info", `مفيش حالات محتاجة تصليح على المرحلة ${dmy(f)} → ${dmy(t)}.`);
-    const red = s => `<b style="color:#a32d2d">${s}</b>`;
-    $("sk-fix-out").innerHTML = `<table class="tbl" style="font-size:12px;"><thead><tr><th>الاسم</th><th>الموقع</th><th>النوع</th><th>دلوقتي</th><th>قبل المرحلة (معتمد كامل)</th><th>المرحلة</th><th>الباقي (في انتظار الموافقة)</th></tr></thead><tbody>`
+    if (!FIX.length) return show($("sk-fix-msg"), "info", `مفيش حالات معتمدة في ${ym} فيها أيام مش معتمدة.`);
+    $("sk-fix-out").innerHTML = `<table class="tbl" style="font-size:12px;"><thead><tr><th>الاسم</th><th>الموقع</th><th>النوع</th><th>دلوقتي</th><th>بتتقفل لحد</th><th>الباقي (في انتظار الموافقة)</th></tr></thead><tbody>`
       + FIX.map(x => `<tr><td>${esc(x.e.name || "")}</td><td>${esc(branchOf(x.e))}</td><td>${esc(skTxt(x.e))}</td>
-        <td>${esc(dTxt(x.e.from))} → ${esc(dTxt(x.restTo))}<br>معتمد ${x.had} من ${esc(x.e.days)}</td>
-        <td>${x.aDays ? `${esc(dTxt(x.e.from))} → ${esc(dTxt(dayBefore(f)))} — ${x.aDays} يوم` + (x.aWas < x.aDays ? `<br>${red(`كان ظاهر ${x.aWas} م بس — هيبقى ${x.aDays}`)}` : "") : "—"}</td>
-        <td>${esc(dTxt(x.bFrom))} → ${esc(dTxt(t))}<br>معتمد ${x.bOk} من ${x.bDays}</td>
-        <td>${esc(dTxt(x.restFrom))} → ${esc(dTxt(x.restTo))} — ${x.restDays} يوم</td></tr>`).join("") + `</tbody></table>`;
-    show($("sk-fix-msg"), "info", `${FIX.length} حالة. راجع الجدول — الأحمر معناه إن أيام قبل المرحلة كانت ظاهرة خ وهتبقى م.`);
+        <td>${esc(dTxt(x.e.from))} → ${esc(dTxt(x.restTo))}<br>معتمد ${x.N} من ${esc(x.e.days)}</td>
+        <td>${esc(dTxt(x.cut))}<br>معتمد ${x.ok} من ${x.days}</td>
+        <td>${esc(dTxt(x.restFrom))} → ${esc(dTxt(x.restTo))} — ${x.restDays} يوم${x.inMonth !== x.restDays ? ` (منهم ${x.inMonth} في الشهر ده)` : ""}</td></tr>`).join("") + `</tbody></table>`;
+    show($("sk-fix-msg"), "info", `${FIX.length} حالة — ${cnt(FIX.reduce((t, x) => t + x.inMonth, 0), "يوم")} مش معتمدة في الشهر ده. راجع الجدول، وبعد «صلّح» الباقي بيطلع في تصدير المرحلة.`);
     $("sk-fix-go").disabled = false;
   } catch (e) { show($("sk-fix-msg"), "err", "مش قادر أقرا الحالات: " + e.message); }
 };
 $("sk-fix-go").onclick = async () => {
-  const { t } = skPeriod(); if (!FIX.length || !t) return;
-  if (!(await ask(`تصلّح ${FIX.length} حالة مرضي على المرحلة اللي آخرها ${dmy(t)}؟`, { ok: "صلّح" }))) return;
+  if (!FIX.length) return;
+  if (!(await ask(`تصلّح ${FIX.length} حالة مرضي؟ الأيام اللي مش معتمدة هترجع «في انتظار الموافقة».`, { ok: "صلّح" }))) return;
   $("sk-fix-go").disabled = true;
   const u = auth.currentUser, today = ymd(new Date()), prog = { n: 0 };
   try {
     await commitChunks(FIX, () => true, (b, x) => {
       const e = x.e;
-      b.update(doc(db, "hr_events", e.id), { to: t, days: String(x.days), approved_days: x.ok, original: origOf(e),
+      b.update(doc(db, "hr_events", e.id), { to: x.cut, days: String(x.days), approved_days: x.ok, original: origOf(e),
         decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(),
         client: { ...(e.client || {}), decision: x.ok >= x.days ? "approved" : x.ok === 0 ? "rejected" : "partial", approved_days: x.ok } });
       const r = restOf(e, x.restFrom, x.restTo, u, today);
       b.set(doc(db, "hr_events", r.id), r.data);
     }, prog);
-    const n = prog.n;
-    show($("sk-fix-msg"), "ok", `اتصلّح ${n} حالة — الباقي بعد ${dmy(t)} بقى «في انتظار الموافقة».`);
+    show($("sk-fix-msg"), "ok", `اتصلّح ${prog.n} حالة — الأيام اللي مش معتمدة بقت «في انتظار الموافقة».`);
     FIX = []; $("sk-fix-out").innerHTML = ""; skPeriodCount();
   } catch (e) { show($("sk-fix-msg"), "err", `اتصلّح ${prog.n} ووقف عند خطأ: ` + (e.code === "permission-denied" ? "الـ Rules مش سامحة بالكتابة دي — اتأكد إن القواعد الجديدة اتنشرت." : e.message)); }
 };

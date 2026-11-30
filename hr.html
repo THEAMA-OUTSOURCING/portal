@@ -199,8 +199,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
         <button class="btn" id="sk-save" disabled>احفظ رد العميل</button></div>
       <div class="msg" id="sk-msg" style="white-space:pre-line;"></div>
       <div id="sk-fix" class="hidden" style="margin-top:14px;">
-        <h2>تصليح مرضي اتقفل كله على رد مرحلة واحدة</h2>
-        <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:6px;">قبل التعديل، رد العميل كان بيقفل الحالة كلها حتى لو مكملة بعد آخر المرحلة. اختار المرحلة اللي العميل رد عليها فوق (مثلاً نوفمبر — المرحلة الأولى)، ودوس «راجع». كل حالة بتتقسم: اللي قبل المرحلة معتمد كامل، والمرحلة نفسها بعدد الأيام اللي العميل اعتمدها، والباقي «في انتظار الموافقة». مفيش حاجة بتتحفظ غير لما تراجع الجدول وتدوس «صلّح».</p></details>
+        <h2>تصليح مرضي اتقفل وفيه أيام مش معتمدة</h2>
+        <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:6px;">قبل التعديل، رد العميل كان بيقفل الحالة كلها حتى لو فيها أيام العميل ماشافهاش. اختار الشهر فوق ودوس «راجع»: كل حالة معتمدة في الشهر ده وفيها أيام مش معتمدة بتتقفل عند آخر يوم معتمد، والأيام الباقية بتبقى «في انتظار الموافقة» وتطلع في تصدير المرحلة. الأيام اللي قبل الشهر ماتتغيرش. مفيش حاجة بتتحفظ غير لما تراجع الجدول وتدوس «صلّح».</p></details>
         <div class="row"><button class="btn sec" id="sk-fix-scan" type="button">راجع</button><button class="btn" id="sk-fix-go" type="button" disabled>صلّح الحالات دي</button></div>
         <div id="sk-fix-out" style="overflow-x:auto;margin-top:8px;"></div>
         <div class="msg" id="sk-fix-msg" style="white-space:pre-line;"></div>
@@ -242,6 +242,6 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261130a"></script>
+<script type="module" src="page-hr.js?v=20261130b"></script>
 </body>
 </html>
