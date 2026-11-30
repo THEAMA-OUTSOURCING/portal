@@ -984,12 +984,13 @@ async function wqLoadHist() {
   wqRender();
 }
 const wqDate = t => t?.toDate ? dTxt(t) : "";
-const wqInp = (k, v, attrs = "") => `<input data-wf="${k}" value="${esc(v ?? "")}" ${attrs}>`;
+const wqInp = (k, v, attrs = "") => `<input data-wf="${esc(k)}" value="${esc(v ?? "")}" ${attrs}>`;
 // لو القيمة فاضية (عامل جديد اتضاف من غير نوع) أول اختيار «— اختار —» عشان الـ HR يختار بنفسه
-const wqSel = (k, v, opts) => `<select data-wf="${k}">${opts.includes(v) ? "" : `<option value="" selected>— اختار —</option>`}${opts.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+const wqSel = (k, v, opts) => `<select data-wf="${esc(k)}">${opts.includes(v) ? "" : `<option value="" selected>— اختار —</option>`}${opts.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
 function wqFields(e, edit) {
-  const ro = (l, v) => `<span class="muted">${l}</span><span>${esc(v || "—")}</span>`;
-  const ed = (l, html) => `<span class="muted">${l}</span>${html.replace(/^<(input|select)/, `<$1 aria-label="${esc(l)}"`)}`;
+  // الاسم (l) بيتنضف هو كمان: أسامي خانات «تغيير» (to) جاية من الطلب نفسه (مراجعة أمنية 30-11، رقم 5)
+  const ro = (l, v) => `<span class="muted">${esc(l)}</span><span>${esc(v || "—")}</span>`;
+  const ed = (l, html) => `<span class="muted">${esc(l)}</span>${html.replace(/^<(input|select)/, `<$1 aria-label="${esc(l)}"`)}`;
   const out = [];
   if (e.kind === "hire") {
     out.push(edit ? ed("الاسم", wqInp("name", e.name)) : ro("الاسم", e.name));
