@@ -1,11 +1,11 @@
 // page-upload.js — سكريبت صفحة upload.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, db, auth, actorEmail, fetchPlanBase, planBySite, alignPlan, nearWorkers, sameName, ask, wireStaffLogin, esc, serverNow, serverClock, doc, getDoc, getDocs, addDoc, collection, query, where, writeBatch, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
-import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan } from './xl-attendance.js?v=20261124e';
+import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan, SITES, jobOn, pjFromRecord, sameJob } from './xl-attendance.js?v=20261130a';
 
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
 function hide(el) { el.className = "msg"; }
-const S = { wb: null, type: null, res: null, fileName: "", fixes: [], missing: [], banned: [], newbies: {}, bl: {}, grp: {}, shG: "" };
+const S = { wb: null, type: null, res: null, fileName: "", fixes: [], missing: [], banned: [], newbies: {}, bl: {}, grp: {}, shG: "", jobDiff: {} };
 
 // الدخول والخروج: من shared.js (نفس الكود في كل صفحات الإدارة — ت4)
 wireStaffLogin();
@@ -76,7 +76,7 @@ async function run() {
 // والنوع بتسميته هو («يومية شيبسي»). اللي مالوش كود في السجل بيفضل باسم الشيت (عامل جديد / مش متطابق).
 // الشرقية بكود البوابة (40..)، والباقي بكود T بعد fixNids. لازم قبل trimOverPlan (الزيادة عن المخطط بتشيل اليومية الأول).
 async function fromRecord() {
-  S.grp = {}; S.shG = "";
+  S.grp = {}; S.shG = ""; S.jobDiff = {};
   const recs = {}, put = x => { if (x.code) recs[x.code] = x; if (x.portal_code) recs["P" + x.portal_code] = x; };
   try {
     if (S.type === "sharqia") (await getDocs(query(collection(db, "workers"), where("company", "==", "الشرقية")))).forEach(d => put({ code: d.id, ...d.data() }));
@@ -100,6 +100,19 @@ async function fromRecord() {
     if (!r) continue;
     if (r.name) e.name = r.name;
     if (r.type && S.type !== "sharqia") e.type = r.type;   // الشرقية كلها أساسي، والنوع مش في شيتها
+    // الوظيفة من السجل على حسب اليوم (بيبسي وشيبسي والإمداد: التغيير من أول الشهر) — مخطط اليوم والبصمة والتقارير بيمشوا عليها.
+    // لو شيت العميل كاتب وظيفة تانية بتتسجل بوظيفة السجل وبتظهر في المراجعة
+    if (S.type !== "sharqia") {
+      const rj = jobOn(r, d.date); if (!rj) continue;
+      const npj = pjFromRecord(S.type, d.site, rj, e);
+      if (!sameJob(e.pj || e.job, npj)) {
+        const dk = d.site + "|" + c + "|" + (e.pj || e.job) + "|" + rj;
+        const x = S.jobDiff[dk] = S.jobDiff[dk] || { site: d.site, name: e.name, code: c, sheet: e.job, rec: rj, first: d.date, last: d.date, n: 0 };
+        x.n++; if (d.date < x.first) x.first = d.date; if (d.date > x.last) x.last = d.date;
+      }
+      if (e.job !== rj) e.job_sheet = e.job;
+      e.job = rj; e.pj = npj;
+    }
   }
 }
 // المصدر الوحيد للرقم القومي والكود = السجل الموحد (workers)، مش شيت العميل.
@@ -236,6 +249,7 @@ function renderPreview() {
     : `<tr><td colspan="8" class="muted">مفيش أيام في الفترة دي.</td></tr>`;
   const iss = S.res.issues, fx = S.fixes || [], ms = S.missing || [];
   const bn = S.banned || [], nw = Object.values(S.newbies || {}).filter(x => x.present);
+  const a0 = $("p-from").value, b0 = $("p-to").value, jd = Object.values(S.jobDiff || {}).filter(f => f.last >= a0 && f.first <= b0).sort((x, y) => x.site.localeCompare(y.site) || x.name.localeCompare(y.name));
   $("p-issues").innerHTML = (bn.length ? `<div class="msg show err" style="display:block;margin-top:8px;">${bn.length === 1 ? "عامل واحد في البلاك ليست — حضوره مش هيترفع ومش هيروح لـ HR. بلّغ العميل يوقفه." : `${cnt(bn.length, "عامل")} في البلاك ليست — حضورهم مش هيترفع ومش هيروحوا لـ HR. بلّغ العميل يوقفهم.`}</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم في الشيت</th><th>الرقم القومي</th><th>كوده</th><th>السبب</th><th>أيام حضور</th></tr></thead><tbody>${bn.map(f =>
          `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td dir="ltr">${esc(f.nid)}</td><td>${esc(f.old)}</td><td>${esc(f.reason)}</td><td class="num">${f.present}</td></tr>`).join("")}</tbody></table>` : "")
@@ -248,6 +262,9 @@ function renderPreview() {
     + (fx.length ? `<div class="msg show warn" style="display:block;margin-top:8px;">اتصلح الرقم القومي لـ ${cnt(fx.length, "عامل")} من السجل: الرقم في الشيت مش رقم قومي أو مختلف في رقم أو اتنين، فالحضور هيترفع برقم السجل. بلّغ العميل يصلّحه عنده.</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم في الشيت</th><th>الرقم في الشيت</th><th>الرقم في السجل</th><th>الكود</th></tr></thead><tbody>${fx.map(f =>
          `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td dir="ltr">${esc(dTxt(f.from))}</td><td dir="ltr">${esc(dTxt(f.to))}</td><td>${esc(f.code)}</td></tr>`).join("")}</tbody></table>` : "")
+    + (jd.length ? `<div class="msg show info" style="display:block;margin-top:8px;">${cnt(jd.length, "عامل")} وظيفته في شيت العميل غير السجل — ${jd.length === 1 ? "اتسجل" : "اتسجلوا"} بوظيفة السجل (المخطط والبصمة والتقارير بيمشوا عليها). لو السجل هو الغلطان، اعمل طلب تغيير وظيفة، وبعد اعتماده دوس «طابق» تحت.</div>
+       <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم</th><th>الكود</th><th>في الشيت</th><th>في السجل</th><th>الأيام</th></tr></thead><tbody>${jd.map(f =>
+         `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td>${esc(f.code)}</td><td>${esc(f.sheet)}</td><td>${esc(f.rec)}</td><td>${esc(dTxt(f.first))}${f.last !== f.first ? " → " + esc(dTxt(f.last)) : ""} (${f.n})</td></tr>`).join("")}</tbody></table>` : "")
     + (iss.length ? `<details open><summary>${iss.length} ملاحظة — الخانات دي مش هتترفع</summary><ul>${iss.slice(0, 300).map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : "");
   $("save").disabled = !rows.length;
   $("preview").classList.remove("hidden");
@@ -357,4 +374,67 @@ $("save").onclick = async () => {
     show($("s-msg"), "err", "ماتحفظش: " + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message));
   }
   $("save").disabled = false;
+};
+
+// ===== مطابقة وظايف الحضور اللي اترفع قبل كده بالسجل (الإمداد وشيبسي) =====
+// بعد اعتماد تغيير وظيفة متأخر (مثلاً اتعتمد يوم 16 والتغيير من أول الشهر)، أو للأيام اللي اترفعت قبل ما الرفع ياخد الوظيفة من السجل.
+// بيعدّل وظيفة العامل في الأيام بس (job / pj) — الحالة والعدد ماتتغيرش.
+let JSYNC = [];
+const lastDay = ym => { const d = new Date(ym + "-01T00:00"); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+$("j-scan").onclick = async () => {
+  JSYNC = []; $("j-go").disabled = true; $("j-out").innerHTML = "";
+  const ym = $("j-month").value; if (!ym) return show($("j-msg"), "err", "اختار الشهر الأول.");
+  const from = ym + "-01", to = lastDay(ym), sites = [...SITES.emdad, ...SITES.chipsy];
+  show($("j-msg"), "info", "بيقرا الحضور والسجل...");
+  try {
+    const recs = {};
+    for (let i = 0; i < sites.length; i += 30)
+      (await getDocs(query(collection(db, "workers"), where("site", "in", sites.slice(i, i + 30))))).forEach(d => recs[d.id] = { code: d.id, ...d.data() });
+    const recOf = async c => { if (!(c in recs)) { recs[c] = null; try { const x = await getDoc(doc(db, "workers", c)); if (x.exists()) recs[c] = { code: c, ...x.data() }; } catch (er) {} } return recs[c]; };
+    const real = {}; let shown = 0;
+    for (const s of sites) for (const ds of await siteDays(s, from, to)) {
+      const x = ds.data(); if (x.source !== "excel") continue;
+      const company = SITES.chipsy.includes(s) ? "chipsy" : "emdad", changes = [];
+      for (const [k, e] of Object.entries(x.entries || {})) {
+        const c = String(e.code || k); if (!/^T\d+$/.test(c)) continue;
+        const r = await recOf(c); const rj = jobOn(r, x.date); if (!rj) continue;
+        const npj = pjFromRecord(company, s, rj, e);
+        if (e.job === rj && (e.pj || "") === (npj || "")) continue;
+        let rk = null;
+        if (!sameJob(e.pj || e.job, npj)) {
+          rk = s + "|" + c + "|" + (e.pj || e.job) + "|" + rj;
+          const f = real[rk] = real[rk] || { rk, site: s, name: e.name || r.name || "", code: c, was: e.pj || e.job, now: rj, first: x.date, last: x.date, n: 0 };
+          f.n++; if (x.date < f.first) f.first = x.date; if (x.date > f.last) f.last = x.date;
+        } else shown++;
+        changes.push({ k, rk, e: { ...e, job: rj, pj: npj, ...(e.job_sheet || e.job === rj ? {} : { job_sheet: e.job }) } });
+      }
+      if (changes.length) JSYNC.push({ id: ds.id, entries: x.entries || {}, changes });
+    }
+    const rl = Object.values(real).sort((a, b) => a.site.localeCompare(b.site) || a.name.localeCompare(b.name));
+    if (!JSYNC.length) return show($("j-msg"), "ok", `✓ وظايف حضور ${ym} مطابقة للسجل.`);
+    // الوظيفة اللي هتتغير فعلاً: علامة لكل عامل — شيلها لو السجل هو الغلطان (اعمل طلب تغيير وظيفة الأول وطابق بعد اعتماده)
+    $("j-out").innerHTML = rl.length ? `<table style="margin-top:6px"><thead><tr><th>طابق</th><th>الموقع</th><th>الاسم</th><th>الكود</th><th>متسجل</th><th>هيبقى (السجل)</th><th>الأيام</th></tr></thead><tbody>${rl.map((f, i) =>
+      `<tr><td><input type="checkbox" data-jrk="${i}" checked aria-label="طابق ${esc(f.name)}"></td><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td>${esc(f.code)}</td><td>${esc(f.was)}</td><td>${esc(f.now)}</td><td>${esc(dTxt(f.first))}${f.last !== f.first ? " → " + esc(dTxt(f.last)) : ""} (${f.n})</td></tr>`).join("")}</tbody></table>` : "";
+    JSYNC.rl = rl;
+    show($("j-msg"), "info", `${cnt(JSYNC.length, "يوم")} هيتعدّل: ${rl.length ? cnt(rl.length, "عامل") + " وظيفته هتتغير (الجدول — شيل العلامة لو السجل هو الغلطان)" : "مفيش وظيفة هتتغير"}${shown ? ` — و${cnt(shown, "خانة")} الوظيفة نفسها بس اسمها هيتكتب زي السجل (بدل الإنجليزي)` : ""}. راجع ودوس «طابق».`);
+    $("j-go").disabled = false;
+  } catch (e) { show($("j-msg"), "err", "مش قادر أقرا: " + e.message); }
+};
+$("j-go").onclick = async () => {
+  const off = new Set([...document.querySelectorAll("[data-jrk]")].filter(c => !c.checked).map(c => JSYNC.rl[+c.dataset.jrk].rk));
+  const todo = JSYNC.map(x => {
+    const ch = x.changes.filter(c => !c.rk || !off.has(c.rk)); if (!ch.length) return null;
+    const entries = { ...x.entries }; ch.forEach(c => entries[c.k] = c.e); return { id: x.id, entries };
+  }).filter(Boolean);
+  if (!todo.length) return show($("j-msg"), "info", "مفيش حاجة هتتعدّل.");
+  if (!await ask(`تعدّل وظايف ${cnt(todo.length, "يوم")} حضور على السجل؟` + (off.size ? `\n(${cnt(off.size, "عامل")} مش هيتعدّل)` : ""), { ok: "طابق" })) return;
+  $("j-go").disabled = true; let n = 0;
+  try {
+    for (let i = 0; i < todo.length; i += 20) {
+      const b = writeBatch(db);
+      todo.slice(i, i + 20).forEach(x => b.update(doc(db, "att_days", x.id), { entries: x.entries }));
+      await b.commit(); n += Math.min(20, todo.length - i);
+    }
+    show($("j-msg"), "ok", `اتعدّل ${cnt(n, "يوم")} ✓`); JSYNC = []; $("j-out").innerHTML = "";
+  } catch (e) { show($("j-msg"), "err", `اتعدّل ${n} ووقف: ` + (e.code === "permission-denied" ? "مش مسموح للحساب ده." : e.message)); }
 };

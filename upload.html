@@ -127,9 +127,17 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       <div class="row" style="margin-top:12px;"><button class="btn" id="save" disabled>احفظ الحضور (معتمد)</button></div>
       <div class="msg" id="s-msg"></div>
     </div>
+
+    <div class="card">
+      <h2>مطابقة وظايف الحضور بالسجل (الإمداد وشيبسي)</h2>
+      <p class="muted" style="margin-bottom:8px;">الوظيفة في الحضور بتتاخد من السجل على حسب اليوم — وتغيير الوظيفة في بيبسي وشيبسي والإمداد بيبدأ من أول الشهر اللي اتعتمد فيه. لو تغيير وظيفة اتعتمد بعد ما الحضور اترفع، اختار الشهر ودوس «راجع»: بيعدّل الوظيفة بس في الأيام اللي اترفعت (الحالة والعدد زي ما هم).</p>
+      <div class="row"><label class="f">الشهر<input type="month" id="j-month"></label><button class="btn sec" id="j-scan">راجع</button><button class="btn" id="j-go" disabled>طابق</button></div>
+      <div id="j-out"></div>
+      <div class="msg" id="j-msg"></div>
+    </div>
   </div>
 </div>
 
-<script type="module" src="page-upload.js?v=20261126a"></script>
+<script type="module" src="page-upload.js?v=20261130a"></script>
 </body>
 </html>

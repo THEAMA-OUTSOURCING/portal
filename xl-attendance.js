@@ -35,6 +35,33 @@ export const CHIPSY_SITE_PLAN = {
 };
 // وظايف المخطط بتاعها متقسم بالقسم في «ترتيب الكشف»
 const CHIPSY_SEC_JOBS = { "ابوصير": ["مدخل بيانات"] };
+// سطر المخطط لوظيفة عامل في شيبسي: قطامية مساعد البيع متقسم تجزئة/جملة (من الوظيفة أو العمود الفرعي أو القسم)، والباقي بالوظيفة
+export const chipsyPj = (site, job, sub = "") => /^مساعد بيع/.test(job) ? (site === "قطامية" ? (/جمل/.test(job + " " + sub) ? "مساعد بيع / جملة" : "مساعد بيع / تجزئة") : "مساعد بيع") : job;
+// وظيفة العامل في يوم معيّن من السجل الموحد: الوظيفة الحالية، ولو اتغيرت بعد اليوم ده بترجع للوظيفة اللي كانت قبل التغيير.
+// التغييرات في history (kind = change، from.job → to.job، on = يوم اعتماد الـ HR).
+// بيبسي وشيبسي والإمداد: تغيير الوظيفة بيبدأ من أول الشهر الميلادي اللي اتعتمد فيه (قرار 30-11-2026). الباقي من يوم الاعتماد.
+// السجل الموحد بيبدأ من 1-11-2026 (مفيش فيه تغييرات قبل كده) — الأيام اللي قبله بتفضل بوظيفة شيت العميل
+export const REC_START = "2026-11-01";
+export function jobOn(rec, date) {
+  if (!rec || !date || date < REC_START) return "";
+  const monthly = !/شرقي|سويفل|ادار/.test(arNorm(rec.company || ""));
+  const ch = (rec.history || []).filter(h => h && h.kind === "change" && h.to && typeof h.to.job === "string" && h.on)
+    .map(h => ({ eff: monthly ? String(h.on).slice(0, 8) + "01" : String(h.on), from: h.from?.job }))
+    .sort((a, b) => b.eff.localeCompare(a.eff));            // الأحدث الأول
+  let job = rec.job || "";
+  for (const c of ch) { if (c.eff > date && typeof c.from === "string" && c.from) job = c.from; else if (c.eff <= date) break; }
+  return job;
+}
+const pjBase = pj => clean(String(pj || "").split(" / ")[0]);
+export const sameJob = (a, b) => arNorm(pjBase(a)) === arNorm(pjBase(b));
+// سطر المخطط لوظيفة السجل: لو نفس الوظيفة الأساسية اللي في سطر الشيت بيفضل سطر الشيت (عشان القسم/التقسيم)
+export function pjFromRecord(company, site, recJob, e) {
+  if (company === "emdad") return recJob;
+  if (company === "chipsy") return arNorm(pjBase(e.pj)) === arNorm(pjBase(chipsyPj(site, recJob, e.sub))) && e.pj ? e.pj : chipsyPj(site, recJob, e.sub);
+  return e.pj;
+}
+// اسم الوظيفة اللي بيتعرض: لو سطر الشيت بالإنجليزي (الإمداد القديم) يتعرض سطر المخطط بالعربي
+export const jobLabel = e => e?.pj && !/[\u0600-\u06FF]/.test(e?.job || "") ? pjBase(e.pj) : (e?.job || "");
 // وظيفة الإمداد في الشيت → اسمها في مخطط بيبسي
 const EMDAD_JOB = j => /coordinator/i.test(j) ? "منسق ساحة امداد" : /driver/i.test(j) ? "سائق شحن امداد" : /helper/i.test(j) ? "مساعد امداد" : "";
 export const COMPANY_LABEL = { chipsy: "شيبسي", emdad: "الإمداد", sharqia: "الشرقية" };
@@ -95,7 +122,7 @@ export function parseChipsy(wb, XLSX) {
     out.workers++;
     const job = clean(r[iJob]), sub = clean(r[iSub]);
     // سطر المخطط: قطامية مساعد البيع متقسم تجزئة/جملة، والباقي بالوظيفة
-    const pj = /^مساعد بيع/.test(job) ? (site === "قطامية" ? (/جمل/.test(job + sub) ? "مساعد بيع / جملة" : "مساعد بيع / تجزئة") : "مساعد بيع") : job;
+    const pj = chipsyPj(site, job, sub);
     dates.forEach((d, i) => {
       if (!d) return;
       const m = mark(r[i], "chipsy"); if (!m) return;

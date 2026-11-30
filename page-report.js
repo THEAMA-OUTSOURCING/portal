@@ -1,6 +1,7 @@
 // page-report.js — سكريبت صفحة report.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { printOrder } from './sheet.js?v=20261126a';
+import { jobLabel } from './xl-attendance.js?v=20261130a';
 
 // مواقع الساعات: الإضافي النهاري والليلي (بالدقايق) على خانة اليوم — والوقت اللي محتاج مراجعة بيتعلّم ومايتحسبش
 const TB_TIP = "الوقت محتاج مراجعة — اليوم ده مش محسوب في الإضافي";
@@ -108,15 +109,16 @@ $("fp-go").onclick = async () => {
     const rows = {};
     days.forEach(d => Object.entries(d.entries || {}).forEach(([k, e]) => {
       const nid = String(e.nid || "").replace(/\D/g, "");
-      const rk = d.site + "|" + (nid || k), r = rows[rk] = rows[rk] || { site: d.site, key: k, name: e.name || "", nid, job: e.job || "", cells: {} };
+      const job = jobLabel(e);   // سطر لكل وظيفة لو العامل غيّر وظيفته جوه الفترة
+      const rk = d.site + "|" + (nid || k) + "|" + job, r = rows[rk] = rows[rk] || { site: d.site, key: k, name: e.name || "", nid, job, cells: {} };
       const v = fpCell(e, off(d.date));
       const isP = x => typeof x === "number" || /^\d{1,2}:\d{2}/.test(String(x ?? ""));
       if (!(isP(r.cells[d.date]) && !isP(v))) r.cells[d.date] = v;   // مايمسحش حضوره كبديل في نفس اليوم (ولا بـ م؟ / غ)
       // البديل اللي اتسجل قدام غايب: سطر لوحده بحضوره (وبوقته في مواقع الساعات) — زي التقرير الشهري
       if (e.s === "A" && e.rep) {
         const rn = String(e.rep.nid || "").replace(/\D/g, "");
-        const rk2 = d.site + "|" + (rn || "R" + (e.rep.code || e.rep.name));
-        const rr = rows[rk2] = rows[rk2] || { site: d.site, key: k, name: e.rep.name || "", nid: rn, job: e.job || "", cells: {} };
+        const rk2 = d.site + "|" + (rn || "R" + (e.rep.code || e.rep.name)) + "|" + job;
+        const rr = rows[rk2] = rows[rk2] || { site: d.site, key: k, name: e.rep.name || "", nid: rn, job, cells: {} };
         rr.cells[d.date] = e.rep.in ? (e.rep.out ? `${e.rep.in}-${e.rep.out}` : e.rep.in) : 1;
       }
     }));
@@ -260,16 +262,22 @@ async function applySharqiaEvents(list, from, to) {
   // ت13: الحالة اللي موقعها من مواقع البوابة بتتحط على سطر العامل في الموقع ده بس (ولو العامل مالوش سطر هناك ماتتحطش).
   // ولو مالهاش موقع (الشرقية والإكسيل القديم) أو موقعها اسم مش من القايمة: على آخر سطر ليه زي الأول
   const known = new Set([...ATT_SITES, ...XL_SITES]);
-  const rowFor = e => { const l = e.nid && byNid[e.nid]; if (!l) return null; return e.site && known.has(e.site) ? l.find(r => r.site === e.site) || null : l[l.length - 1]; };
+  const rowsFor = e => { const l = e.nid && byNid[e.nid]; if (!l) return null;
+    if (e.site && known.has(e.site)) { const s = l.filter(r => r.site === e.site); return s.length ? s : null; }
+    const last = l[l.length - 1]; return l.filter(r => r.site === last.site); };
+  // العامل اللي غيّر وظيفته جوه الفترة ليه سطر لكل وظيفة: اليوم بيتحط على سطر الوظيفة اللي كان فيها
+  // (السطر اللي ليه خانة في اليوم ده، أو اللي آخر خانة ليه قبله هي الأحدث)
+  const pick = (rs, k) => rs.length === 1 ? rs[0] : rs.find(r => r.cells[k])
+    || rs.reduce((b, r) => { const d = Object.keys(r.cells).filter(x => x <= k).sort().pop() || ""; return d > b.d ? { r, d } : b; }, { r: rs[0], d: "" }).r;
   // الرموز الموحدة: ج إجازة، خ إجازة بدون أجر، م مرضي (العارضة القديمة بتتعرض ج)
   const KIND = { annual: ["ج", "إجازة"], casual: ["ج", "إجازة"], unpaid: ["خ", "إجازة بدون أجر"] };
   const isFri = d => new Date(d + "T00:00").getDay() === 5;
   for (const e of evs) {
-    const r = rowFor(e) || (e.source === "sharqia_drive" ? byCode[SHARQIA + "|" + e.code] : null); if (!r) continue;
+    const rs = rowsFor(e) || (e.source === "sharqia_drive" && byCode[SHARQIA + "|" + e.code] ? [byCode[SHARQIA + "|" + e.code]] : null); if (!rs) continue;
     if (e.type === "resign") {
       if (!e.entry_date || e.entry_date > to) continue;
-      r.resigned = e.entry_date;
-      for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: "استقالة من " + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") };
+      for (const r of rs) { r.resigned = e.entry_date;
+        for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: "استقالة من " + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") }; }
       continue;
     }
     if (!e.from) continue;
@@ -283,7 +291,7 @@ async function applySharqiaEvents(list, from, to) {
       const k = ymd(d); if (isFri(k)) continue;
       const ok = ++n <= nOk;   // العدّ من أول الحالة، حتى لو اليوم برة فترة التقرير
       if (k < from || k > to) continue;
-      const c = r.cells[k];
+      const r = pick(rs, k), c = r.cells[k];
       if (c?.p) { c.conf = lbl + (wait ? " مستني اعتماد العميل" : ok ? " معتمد" : " مش معتمد من العميل") + " والشيت بيقول حاضر"; continue; }
       r.cells[k] = wait
         ? { v: code + "؟", p: 0, w: true, app: true, ev: `في انتظار اعتماد ${e.type === "sick" ? "المرضي" : "الإجازة"} من العميل ${dTxt(e.from)} → ${dTxt(e.to)}` }
@@ -399,15 +407,17 @@ $("r-go").onclick = async () => {
         const w = roster[d.site + "|" + code] || {};
         // نفس الشخص (نفس الرقم القومى في نفس الموقع) = سطر واحد، سواء اتسجل باسمه أو كبديل قدام غايب
         const nid = String(e.nid || w.nid || "").replace(/\D/g, "");
-        const r = getRow(d.site + "|" + (nid.length === 14 ? "N" + nid : code), { site: d.site, code, name: e.name || w.name || code, nid: e.nid || w.nid || "", job: e.job || w.job || "", loc: e.loc || "", rep: !!e.sub });
-        if (!e.sub && r.rep) Object.assign(r, { rep: false, code, name: e.name || w.name || r.name, job: e.job || w.job || r.job, loc: e.loc || r.loc || "" });   // السطر اتعمل من البديل الأول: ياخد بيانات العامل نفسه
+        // العامل اللي غيّر وظيفته جوه الفترة: سطر لكل وظيفة بحضورها
+        const job = jobLabel(e) || w.job || "";
+        const r = getRow(d.site + "|" + (nid.length === 14 ? "N" + nid : code) + "|" + job, { site: d.site, code, name: e.name || w.name || code, nid: e.nid || w.nid || "", job, loc: e.loc || "", rep: !!e.sub });
+        if (!e.sub && r.rep) Object.assign(r, { rep: false, code, name: e.name || w.name || r.name, job: job || r.job, loc: e.loc || r.loc || "" });   // السطر اتعمل من البديل الأول: ياخد بيانات العامل نفسه
         const c0 = cellOf(e, d.status === "approved");
         if (!(r.cells[d.date]?.p > 0 && !(c0.p > 0))) r.cells[d.date] = c0;   // مايمسحش حضوره كبديل في نفس اليوم
         if (e.s === "P") otInto(r.cells[d.date], e, d.site);
         if (e.s === "A" && e.rep) {
           const rn = String(e.rep.nid || "").replace(/\D/g, "");
-          const k = d.site + "|" + (rn.length === 14 ? "N" + rn : "R" + (e.rep.code || e.rep.name));
-          const rr = getRow(k, { site: d.site, code: e.rep.code || "", name: e.rep.name, nid: e.rep.nid || "", job: e.job || w.job || "", rep: true });
+          const k = d.site + "|" + (rn.length === 14 ? "N" + rn : "R" + (e.rep.code || e.rep.name)) + "|" + job;
+          const rr = getRow(k, { site: d.site, code: e.rep.code || "", name: e.rep.name, nid: e.rep.nid || "", job, rep: true });
           rr.cells[d.date] = { v: "1", p: 1, app: d.status === "approved" };
           otInto(rr.cells[d.date], e.rep, d.site);
         }
@@ -677,9 +687,9 @@ function renderQ() {
   const hit = (name, nid, code) => (dg.length >= 4 && (String(nid || "").includes(dg) || String(code || "").replace(/\D/g, "") === dg)) || (q.length >= 2 && qNorm(name).includes(q)) || qNorm(code) === q;
   const rows = [];
   A.forEach((d, i) => Object.values(d.entries || {}).forEach(e => {
-    if (hit(e.name, e.nid, e.code)) rows.push({ d, i, name: e.name, job: e.job, st: stTxt(e), tm: e.s === "P" ? tmTxt(e) : "" });
+    if (hit(e.name, e.nid, e.code)) rows.push({ d, i, name: e.name, job: jobLabel(e), st: stTxt(e), tm: e.s === "P" ? tmTxt(e) : "" });
     if (e.s === "A" && e.rep && hit(e.rep.name, e.rep.nid, e.rep.code))
-      rows.push({ d, i, name: e.rep.name, job: e.job, st: `<span class="pill p-ok">حاضر</span> <span class="muted">بديل مكان ${esc(e.name || "")}</span>`, tm: tmTxt(e.rep) });
+      rows.push({ d, i, name: e.rep.name, job: jobLabel(e), st: `<span class="pill p-ok">حاضر</span> <span class="muted">بديل مكان ${esc(e.name || "")}</span>`, tm: tmTxt(e.rep) });
   }));
   box.classList.remove("hidden");
   box.innerHTML = rows.length
