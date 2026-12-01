@@ -262,7 +262,16 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       </div>
       <div class="card">
         <h2>سجل تعديلات الشهر</h2>
-        <div class="tbl"><table><thead><tr><th>الموقع</th><th>الوظيفة</th><th class="n">في الشيت</th><th class="n">العدد الجديد</th><th>ساري من</th><th>السبب</th><th>بواسطة</th></tr></thead><tbody id="a-list"></tbody></table></div>
+        <div class="tbl"><table><thead><tr><th class="admin-only"></th><th>الموقع</th><th>الوظيفة</th><th class="n">في الشيت</th><th class="n">العدد الجديد</th><th>ساري من</th><th>السبب</th><th>بواسطة</th></tr></thead><tbody id="a-list"></tbody></table></div>
+        <div class="admin-only" style="margin-top:10px;">
+          <div class="row"><button class="btn sec small" id="a-send" disabled><i class="ti ti-bell"></i> ابعت المختار</button>
+            <span class="muted">علّم على تعديل أو أكتر وابعتهم إشعار على الجرس (من غير السبب).</span></div>
+          <div id="a-send-box" class="hidden" style="margin-top:10px;">
+            <div class="msg" id="a-send-msg"></div>
+            <div id="a-send-preview"></div>
+            <div class="row hidden" id="a-send-acts" style="margin-top:10px;"><button class="btn" id="a-send-go">تأكيد الإرسال</button><button class="btn sec" id="a-send-cancel">إلغاء</button></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -491,6 +500,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261201a"></script>
+<script type="module" src="page-plan.js?v=20261201b"></script>
 </body>
 </html>

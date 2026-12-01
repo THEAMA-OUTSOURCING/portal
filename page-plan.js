@@ -367,17 +367,38 @@ function siteText(site, rows) {
     return `• ${r.job}: كان ${r.prev}، بقى ${r.cur} (${d > 0 ? "+" + d : d})`; }).join("\n");
 }
 // نص الإشعار، ولو طويل يتقسم على كذا إشعار (بالموقع)
-function chgMessages(m, sites, out) {
-  const head = `الأعداد المطلوبة من 1 ${monthLabel(m)} — الوظايف اللي اتغيرت عن ${monthLabel(prevMonthKey(m))}:`;
+function chunkMsgs(title, head, texts) {
   const parts = []; let cur = [];
-  sites.forEach(site => {
-    const t = siteText(site, out[site]);
+  texts.forEach(t => {
     if (cur.length && (head + "\n\n" + [...cur, t].join("\n\n")).length > BODY_MAX) { parts.push(cur); cur = []; }
     cur.push(t);
   });
   if (cur.length) parts.push(cur);
-  return parts.map((p, i) => ({ title: `تغيير الأعداد المطلوبة — ${monthLabel(m)}` + (parts.length > 1 ? ` (${i + 1}/${parts.length})` : ""),
+  return parts.map((p, i) => ({ title: title + (parts.length > 1 ? ` (${i + 1}/${parts.length})` : ""),
     body: (head + "\n\n" + p.join("\n\n")).slice(0, BODY_MAX) }));
+}
+function chgMessages(m, sites, out) {
+  const head = `الأعداد المطلوبة من 1 ${monthLabel(m)} — الوظايف اللي اتغيرت عن ${monthLabel(prevMonthKey(m))}:`;
+  return chunkMsgs(`تغيير الأعداد المطلوبة — ${monthLabel(m)}`, head, sites.map(site => siteText(site, out[site])));
+}
+// مين يوصله إيه: المشرف مواقعه، الإقليمي مواقعه، HR/المحاسب بفروع فروعهم، واللي من غير فروع كل المواقع
+async function bellTargets(changed) {
+  const me = auth.currentUser.uid, list = [];
+  (await bellStaff()).forEach(a => {
+    if (a.uid === me) return;
+    const own = a.sites || [];
+    let mine;
+    if (a.role === "supervisor") { if (!own.length) return; mine = changed.filter(s => own.includes(s)); }
+    else mine = own.length ? changed.filter(s => own.includes(s)) : changed;
+    if (!mine.length) return;
+    mine.sort((x, y) => x.localeCompare(y, "ar"));
+    list.push({ a, mine });
+  });
+  return list;
+}
+function previewHtml(list) {
+  return list.map(x => `<details style="margin:4px 0;"><summary>${esc(x.label)} — ${x.sites.length} موقع</summary>
+      ${x.msgs.map(t => `<div style="white-space:pre-wrap;background:#f7f7f7;border-radius:8px;padding:8px;margin-top:6px;"><b>${esc(t.title)}</b>\n${esc(t.body)}</div>`).join("")}</details>`).join("");
 }
 $("chg-send").addEventListener("click", async () => {
   const box = $("chg-box"), msg = $("chg-msg"), m = S.month;
@@ -387,15 +408,8 @@ $("chg-send").addEventListener("click", async () => {
     const { out } = await siteChanges(m);
     const changed = Object.keys(out);
     if (!changed.length) return show(msg, "info", "مفيش تغيير في أي موقع على البوابة.");
-    const me = auth.currentUser.uid, items = [], list = [];
-    (await bellStaff()).forEach(a => {
-      if (a.uid === me) return;
-      const own = a.sites || [];
-      let mine;
-      if (a.role === "supervisor") { if (!own.length) return; mine = changed.filter(s => own.includes(s)); }
-      else mine = own.length ? changed.filter(s => own.includes(s)) : changed;
-      if (!mine.length) return;
-      mine.sort((x, y) => x.localeCompare(y, "ar"));
+    const items = [], list = [];
+    (await bellTargets(changed)).forEach(({ a, mine }) => {
       const msgs = chgMessages(m, mine, out);
       msgs.forEach(x => items.push({ uid: a.uid, ...x }));
       list.push({ label: bellLabel(a), sites: mine, msgs });
@@ -404,8 +418,7 @@ $("chg-send").addEventListener("click", async () => {
     list.sort((a, b) => a.label.localeCompare(b.label, "ar"));
     CHG = { m, items };
     show(msg, "info", `هيتبعت لـ ${list.length} حساب (${items.length} إشعار). دوس على أي حساب تشوف هيوصله إيه:`);
-    $("chg-preview").innerHTML = list.map(x => `<details style="margin:4px 0;"><summary>${esc(x.label)} — ${x.sites.length} موقع</summary>
-      ${x.msgs.map(t => `<div style="white-space:pre-wrap;background:#f7f7f7;border-radius:8px;padding:8px;margin-top:6px;"><b>${esc(t.title)}</b>\n${esc(t.body)}</div>`).join("")}</details>`).join("");
+    $("chg-preview").innerHTML = previewHtml(list);
     $("chg-acts").classList.remove("hidden");
   } catch (e) { show(msg, "err", e.message || String(e)); }
 });
@@ -423,6 +436,7 @@ $("chg-go").addEventListener("click", async () => {
 });
 
 // ===== التعديلات =====
+const A_PICK = new Set();   // التعديلات المختارة للإرسال (الأدمن)
 function renderAmends() {
   const m = S.month, plan = S.plans[m];
   const cmap = plan ? clientPlan(m, S.amends, $("asof").value || monthEnd(m)) : new Map();
@@ -430,11 +444,14 @@ function renderAmends() {
     `<option value="${esc(k)}">${esc(short(e.loc))} — ${esc(e.pos)} (الساري: ${e.value})</option>`).join("");
   $("a-save").disabled = !plan;
   const full = plan ? clientPlan(m, [], monthEnd(m)) : new Map();
+  const adm = S.role === "admin";
+  [...A_PICK].forEach(id => { if (!S.amends.some(a => a.id === id)) A_PICK.delete(id); });
   $("a-list").innerHTML = S.amends.length ? S.amends.map(a => {
     const b = full.get(ckey(a.loc, a.pos));
-    return `<tr><td>${esc(short(a.loc))}</td><td>${esc(a.pos)}</td><td class="n">${b ? fmt(b.base) : "—"}</td><td class="n"><b>${fmt(a.to)}</b></td>
+    return `<tr>${adm ? `<td><input type="checkbox" class="a-pick" data-id="${esc(a.id)}" aria-label="اختار التعديل ده للإرسال"${A_PICK.has(a.id) ? " checked" : ""}>${a.notified_at ? `<div class="muted" style="font-size:11px;white-space:nowrap">اتبعت ${esc(dTxt(a.notified_at))}</div>` : ""}</td>` : ""}<td>${esc(short(a.loc))}</td><td>${esc(a.pos)}</td><td class="n">${b ? fmt(b.base) : "—"}</td><td class="n"><b>${fmt(a.to)}</b></td>
       <td style="direction:ltr;text-align:right">${esc(dTxt(a.effective_date))}</td><td>${esc(a.reason)}</td><td class="muted">${esc(a.created_email || "")}</td></tr>`; }).join("")
-    : `<tr><td colspan="7" class="muted">مفيش تعديلات الشهر ده.</td></tr>`;
+    : `<tr><td colspan="${adm ? 8 : 7}" class="muted">مفيش تعديلات الشهر ده.</td></tr>`;
+  aSendLabel();
 }
 $("a-save").addEventListener("click", async () => {
   const msg = $("a-msg"); hide(msg);
@@ -457,6 +474,98 @@ $("a-save").addEventListener("click", async () => {
     show(msg, "ok", "اتحفظ التعديل.");
   } catch (err) { show(msg, "err", "ماتحفظش: " + err.message); }
   $("a-save").disabled = false;
+});
+
+// ===== إرسال تعديلات الشهر على الجرس (الأدمن بس) =====
+// تختار تعديل أو أكتر من السجل وتبعتهم مرة واحدة، وبعد الإرسال التعديل بيتعلّم عليه «اتبعت» (notified_at). الإشعار فيه الموقع والوظيفة والرقم والتاريخ بس (من غير السبب)،
+// بأسماء المواقع والوظايف اللي على البوابة، وكل حساب بيوصله اللي يخص مواقعه بس (زي «ابعت التغييرات» في الداشبورد).
+let A_SEND = null;
+function aSendLabel() {
+  const b = $("a-send"); if (!b) return;
+  b.disabled = !A_PICK.size;
+  b.innerHTML = `<i class="ti ti-bell"></i> ابعت المختار${A_PICK.size ? ` (${A_PICK.size})` : ""}`;
+}
+$("a-list").addEventListener("change", e => {
+  const c = e.target.closest(".a-pick"); if (!c) return;
+  c.checked ? A_PICK.add(c.dataset.id) : A_PICK.delete(c.dataset.id);
+  aSendLabel();
+  A_SEND = null; $("a-send-box").classList.add("hidden");
+});
+// كل تعديل: الفرق في المطلوب على البوابة (موقع/وظيفة) قبله وبعده في يوم سريانه — بيمشي مع التقسيم والربط زي الداشبورد بالظبط
+function amendLines(base, all, picked) {
+  const lines = [], none = [];
+  all.forEach((a, i) => {
+    if (!picked.has(a.id)) return;
+    const before = planBySite({ ...base, amends: all.slice(0, i) }, a.effective_date);
+    const after = planBySite({ ...base, amends: all.slice(0, i + 1) }, a.effective_date);
+    let hit = false;
+    new Set([...Object.keys(before), ...Object.keys(after)]).forEach(site => {
+      const p = before[site] || {}, c = after[site] || {};
+      new Set([...Object.keys(p), ...Object.keys(c)]).forEach(job => {
+        const prev = p[job] || 0, cur = c[job] || 0;
+        if (prev !== cur) { lines.push({ site, job, prev, cur, date: a.effective_date }); hit = true; }
+      });
+    });
+    if (!hit) none.push(`${short(a.loc)} — ${a.pos}`);
+  });
+  return { lines, none };
+}
+function amendText(site, rows) {
+  return site + "\n" + rows.map(r => { const d = r.cur - r.prev;
+    return `• ${r.job}: كان ${r.prev}، بقى ${r.cur} (${d > 0 ? "+" + d : d}) — ساري من ${r.date.split("-").reverse().join("-")}`; }).join("\n");
+}
+$("a-send").addEventListener("click", async () => {
+  const box = $("a-send-box"), msg = $("a-send-msg"), m = S.month;
+  box.classList.remove("hidden"); $("a-send-preview").innerHTML = ""; $("a-send-acts").classList.add("hidden"); A_SEND = null;
+  show(msg, "info", "بجهّز الإشعار...");
+  try {
+    const [base, all] = await Promise.all([fetchPlanBase(m, true), loadAmends(m)]);
+    if (!base) throw new Error("مش قادر أحمّل شيت الاحتياج أو إعدادات الربط.");
+    if (base.pm !== m) throw new Error("شيت الاحتياج بتاع الشهر ده مش مرفوع.");
+    const picked = new Set([...A_PICK].filter(id => all.some(a => a.id === id)));
+    if (!picked.size) throw new Error("اختار تعديل واحد على الأقل.");
+    const { lines, none } = amendLines(base, all, picked);
+    const skip = none.length ? `\n\nمش هيتبعت (مالوش أثر على أعداد البوابة — وظيفة مش مربوطة أو نفس الرقم):\n${none.join("\n")}` : "";
+    const again = all.filter(a => picked.has(a.id) && a.notified_at).map(a => `${short(a.loc)} — ${a.pos} (اتبعت ${dTxt(a.notified_at)})`);
+    const warnAgain = again.length ? `\n\nاتبعت قبل كده وهيتبعت تاني:\n${again.join("\n")}` : "";
+    if (!lines.length) return show(msg, "warn", "التعديلات المختارة مش بتغيّر أي عدد على البوابة." + skip);
+    const bySite = {};
+    lines.forEach(r => (bySite[r.site] = bySite[r.site] || []).push(r));
+    Object.values(bySite).forEach(rows => rows.sort((x, y) => x.job.localeCompare(y.job, "ar") || x.date.localeCompare(y.date)));
+    const items = [], list = [];
+    (await bellTargets(Object.keys(bySite))).forEach(({ a, mine }) => {
+      const msgs = chunkMsgs(`تعديل الأعداد المطلوبة — ${monthLabel(m)}`, "تعديل في الأعداد المطلوبة:", mine.map(site => amendText(site, bySite[site])));
+      msgs.forEach(x => items.push({ uid: a.uid, ...x }));
+      list.push({ label: bellLabel(a), sites: mine, msgs });
+    });
+    if (!items.length) return show(msg, "info", "التعديلات دي في مواقع مالهاش حسابات على البوابة." + skip);
+    list.sort((a, b) => a.label.localeCompare(b.label, "ar"));
+    A_SEND = { m, items, ids: [...picked] };
+    show(msg, skip || warnAgain ? "warn" : "info", `هيتبعت لـ ${list.length} حساب (${items.length} إشعار). دوس على أي حساب تشوف هيوصله إيه:` + skip + warnAgain);
+    $("a-send-preview").innerHTML = previewHtml(list);
+    $("a-send-acts").classList.remove("hidden");
+  } catch (e) { show(msg, "err", e.message || String(e)); }
+});
+$("a-send-cancel").addEventListener("click", () => { A_SEND = null; $("a-send-box").classList.add("hidden"); });
+$("a-send-go").addEventListener("click", async () => {
+  if (!A_SEND) return;
+  if (A_SEND.m !== S.month) return show($("a-send-msg"), "err", "الشهر اتغير — اختار التعديلات تاني.");
+  $("a-send-go").disabled = true;
+  try {
+    const n = await sendPersonal(A_SEND.items);
+    // علامة «اتبعت» على التعديلات (الـ Rules بتسمح للأدمن يكتب notified_at بس)
+    let mark = "";
+    try {
+      const b = writeBatch(db);
+      A_SEND.ids.forEach(id => b.update(doc(db, "plan_amendments", id), { notified_at: serverTimestamp() }));
+      await b.commit();
+    } catch (e) { mark = "\nبس علامة «اتبعت» ماتسجلتش على التعديلات" + (e.code === "permission-denied" ? " (الـ Rules الجديدة لسه مانزلتش)." : ": " + e.message); }
+    show($("a-send-msg"), mark ? "warn" : "ok", `اتبعت ${n} إشعار على الجرس. تقدر تتابع مين قرا من الجرس ← «اللي بعته».` + mark);
+    $("a-send-preview").innerHTML = ""; $("a-send-acts").classList.add("hidden"); A_SEND = null;
+    A_PICK.clear();
+    S.amends = await loadAmends(S.month); renderAmends();
+  } catch (e) { show($("a-send-msg"), "err", e.message || String(e)); }
+  $("a-send-go").disabled = false;
 });
 
 // ===== رفع الشيت =====
