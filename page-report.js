@@ -1,6 +1,7 @@
 // page-report.js — سكريبت صفحة report.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { printOrder } from './sheet.js?v=20261126a';
+import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 import { jobLabel } from './xl-attendance.js?v=20261130a';
 
 // مواقع الساعات: الإضافي النهاري والليلي (بالدقايق) على خانة اليوم — والوقت اللي محتاج مراجعة بيتعلّم ومايتحسبش
@@ -127,6 +128,7 @@ $("fp-go").onclick = async () => {
     list.forEach(r => { r.code = codeFor(cmap, r.site, r.job, secs[r.site]?.[r.key] || ""); if (!r.code) noCode.add(`${r.site}/${r.job}${secs[r.site]?.[r.key] ? "/" + secs[r.site][r.key] : ""}`); if (r.nid.length !== 14) noNid.push(r.name); });
     const aoa = [["م", "الموقع", "الاسم", "الرقم القومى", "الوظيفة", "CODE", ...dates.map(d => new Date(d + "T00:00:00"))]];
     list.forEach((r, i) => aoa.push([i + 1, r.site, r.name, r.nid, r.job, r.code, ...dates.map(d => r.cells[d] ?? "")]));
+    const XLSX = await loadXlsx();
     const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true, dateNF: "dd/mm/yyyy" });
     ws["!cols"] = [{ wch: 5 }, { wch: 16 }, { wch: 32 }, { wch: 16 }, { wch: 22 }, { wch: 48 }, ...dates.map(() => ({ wch: 12 }))];
     // الرقم القومى نص عشان الإكسيل مايقلبوش لرقم بأُس
@@ -594,11 +596,11 @@ $("r-xlsx").onclick = async () => {
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) {
     console.error("formatted export failed:", e);
-    xlsxPlain();   // لو حصلت مشكلة: الشيت العادي بدل ما الزرار ميعملش حاجة
+    await xlsxPlain().catch(er => show($("r-msg"), "err", "الإكسيل ماتعملش: " + er.message));   // لو حصلت مشكلة: الشيت العادي بدل ما الزرار ميعملش حاجة
   }
   btn.disabled = false;
 };
-function xlsxPlain() {   // الطريقة القديمة (من غير تنسيق) — احتياطي لو مكتبة التنسيق ماتحمّلتش
+async function xlsxPlain() {   // الطريقة القديمة (من غير تنسيق) — احتياطي لو مكتبة التنسيق ماتحمّلتش
   const R = S.report; if (!R) return;
   const multi = R.site === "*";
   const head = ["م", ...(multi ? ["الموقع"] : []), "الاسم", "الرقم القومي", "الوظيفة", ...(R.hasLoc ? ["المكان"] : []), "النوع", ...R.dates.map(d => d.slice(5) + (R.off(d) ? " *" : "")), "الإجمالي", "إضافي", ...(R.timed ? ["إضافي نهاري (ساعة)", "إضافي ليلي (ساعة)"] : [])];
@@ -609,6 +611,7 @@ function xlsxPlain() {   // الطريقة القديمة (من غير تنسي�
   const pres = (rs, d) => rs.reduce((a, r) => a + (r.cells[d]?.p || 0), 0);
   [...new Set(R.list.map(r => r.job))].forEach(j => aoa.push(["", ...Array(pre - 2).fill(""), "حاضرين — " + j, ...R.dates.map(d => pres(R.list.filter(r => r.job === j), d)), "", ""]));
   aoa.push(["", ...Array(pre - 2).fill(""), "إجمالي الحاضرين", ...R.dates.map(d => pres(R.list, d)), "", ""]);
+  const XLSX = await loadXlsx();
   const ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = head.map((h, i) => ({ wch: i === (multi ? 2 : 1) ? 32 : i === (multi ? 3 : 2) ? 16 : 6 }));
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, "الحضور");

@@ -1,6 +1,7 @@
 // page-custody.js — سكريبت صفحة custody.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { db, auth, actorEmail, SUP_SITES, ask, fetchPlanBase, planBySite, alignPlan, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, addDoc, writeBatch, query, where, onSnapshot, runTransaction, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
+import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
@@ -382,9 +383,10 @@ function repTable(head, rows, file, sheet) {
     <div style="overflow-x:auto;"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(r => `<tr>${r.map(c => `<td${typeof c === "number" ? ' class="num"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-$("rep-out").addEventListener("click", e => {
+$("rep-out").addEventListener("click", async e => {
   if (e.target.id !== "rep-xl" || !S.repRows) return;
   const { head, rows, file, sheet } = S.repRows;
+  let XLSX; try { XLSX = await loadXlsx(); } catch (er) { return show($("rep-msg"), "err", er.message); }
   const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
   ws["!cols"] = head.map((h, i) => ({ wch: Math.max(10, ...rows.map(r => String(r[i] ?? "").length + 2)) }));
   ws["!views"] = [{ RTL: true }];
@@ -610,9 +612,10 @@ $("where-go").onclick = async () => {
     $("where-out").innerHTML = repTable(["المكان", ...ITEMS.map(i => i.ar + (i.pieces > 1 ? " (قطعة)" : ""))], [...rows, tot], "مخزون العهد", "فين المخزون");
   } catch (e) { $("where-out").innerHTML = ""; show($("so-msg"), "err", "مقدرتش أجيب الفروع: " + fbErr(e)); }
 };
-$("where-out").addEventListener("click", e => {
+$("where-out").addEventListener("click", async e => {
   if (e.target.id !== "rep-xl" || !S.repRows) return;
   const { head, rows, file, sheet } = S.repRows;
+  let XLSX; try { XLSX = await loadXlsx(); } catch (er) { return show($("so-msg"), "err", er.message); }
   const ws = XLSX.utils.aoa_to_sheet([head, ...rows]); ws["!views"] = [{ RTL: true }];
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, sheet); XLSX.writeFile(wb, file + " " + ymd(new Date()) + ".xlsx");
