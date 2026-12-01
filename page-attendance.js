@@ -2047,6 +2047,7 @@ function lvCheck() {
   else if (t < f) err = "«لحد» قبل «من»";
   // الإجازة والمرضي وإصابة العمل للأساسي بس (بيبسي وشيبسي والإمداد) — اليومية وبدايل الراحات لأ
   else if (LV.who && !isBasic(LV.who.type)) err = "الإجازة والمرضي للأساسي بس — العامل ده مش أساسي";
+  else if (lvIsExt()) err = lvExtGapErr(lvPrevInj(LV.who), f);
   let ov = !err && LV.who ? lvOverlap(LV.who, f, t) : null, moved = null;
   // طلب بيبدأ جوه طلب قبله وبيكمّل بعده (مرضي 19–21 وبعده 21–23): «من» بتتنقل لليوم اللي بعد آخر يوم في القديم (22)
   // عشان اليوم مايتحسبش مرتين. لو الطلب كله جوه القديم، أو بيبدأ قبله، بيفضل مقفول (مكرر).
@@ -2067,10 +2068,22 @@ function lvCheck() {
 }
 // إصابة العمل الممتدة: لو العامل عنده إصابة قبل كده (مش مرفوضة)، الطلب الجديد امتداد ليها — من غير محضر جديد،
 // و«من» بتبدأ اليوم اللي بعد آخر يوم فيها. لو شال العلامة = إصابة جديدة بمحضر.
+// نفس شرط القواعد (injuryPrevOk): نفس الموقع، ونفس الرقم القومى — الكود بيتقارن بس لو واحد من الاتنين مالوش رقم قومى
 function lvPrevInj(w) {
   if (!w) return null;
-  return LV.list.filter(e => e.type === "sick" && e.sick_kind === "injury" && e.status !== "rejected" && ((w.nid && e.nid === w.nid) || String(e.code) === String(w.code)))
+  const site = $("site").value, nid = String(w.nid || "");
+  return LV.list.filter(e => e.type === "sick" && e.sick_kind === "injury" && e.status !== "rejected" && e.site === site
+      && (nid && e.nid ? e.nid === nid : !!w.code && String(e.code) === String(w.code)))
     .sort((a, b) => String(b.to || b.from).localeCompare(String(a.to || a.from)))[0] || null;
+}
+// الامتداد من غير محضر: يبدأ بعد آخر يوم في الإصابة اللى قبله، وفي خلال 14 يوم منه (القواعد بتقفل غير كده)
+const LV_EXT_DAYS = 14;
+function lvExtGapErr(prev, f) {
+  const end = prev && prev.to;
+  if (!end || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return "الإصابة اللى قبله مالهاش «لحد» — شيل علامة الامتداد وارفع المحضر";
+  if (f <= end) return `الامتداد لازم يبدأ بعد ${dTxt(end)}`;
+  const gap = Math.round((new Date(f + "T00:00") - new Date(end + "T00:00")) / 86400000);
+  return gap > LV_EXT_DAYS ? `عدّى أكتر من ${LV_EXT_DAYS} يوم على آخر يوم في الإصابة (${dTxt(end)}) — دى إصابة جديدة: شيل علامة الامتداد وارفع المحضر` : "";
 }
 const lvNext = d => { const x = new Date(d + "T00:00"); x.setDate(x.getDate() + 1); return ymd(x); };
 const lvIsExt = () => $("lv-type").value === "injury" && !!lvPrevInj(LV.who) && $("lv-extc").checked;
