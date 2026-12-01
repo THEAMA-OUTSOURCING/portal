@@ -1,5 +1,5 @@
 // page-plan.js — سكريبت صفحة plan.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, freshRead, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
+import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
 import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261126a';
@@ -53,7 +53,7 @@ function thisMonth() { const d = new Date(); return d.getFullYear() + "-" + Stri
 function today() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 
 // ===== الحالة =====
-const S = { month: thisMonth(), plans: {}, settings: null, amends: [], prevAmends: [], summary: null, summaryMonth: null };
+const S = { month: thisMonth(), plans: {}, settings: null, amends: [], prevAmends: [] };
 
 // ===== الدخول =====
 // الدخول والخروج: من shared.js (نفس الكود في كل صفحات الإدارة — ت4)
@@ -114,20 +114,13 @@ async function loadAmends(m) {
 
 async function loadMonth() {
   const m = S.month, pm = prevMonthKey(m);
-  const [am, pam, sumSnap] = await Promise.all([loadAmends(m), loadAmends(pm), getDoc(doc(db, "headcount_summary", m)), loadRosters()]);
+  const [am, pam] = await Promise.all([loadAmends(m), loadAmends(pm), loadRosters()]);
   S.amends = am; S.prevAmends = pam;
-  S.summary = null; S.summaryMonth = null;
-  if (sumSnap.exists()) { S.summary = sumSnap.data(); S.summaryMonth = m; }
-  else {
-    const all = await getDocs(collection(db, "headcount_summary"));
-    let best = null; all.forEach(d => { if (d.id <= m && (!best || d.id > best.id)) best = { id: d.id, data: d.data() }; });
-    if (best) { S.summary = best.data; S.summaryMonth = best.id; }
-  }
   const asof = $("asof");
   asof.min = m + "-01"; asof.max = monthEnd(m);
   asof.value = (today() >= asof.min && today() <= asof.max) ? today() : asof.max;
   $("a-date").min = asof.min; $("a-date").max = asof.max; $("a-date").value = asof.value;
-  renderDash(); renderAmends(); renderCountsStatus();
+  renderDash(); renderAmends();
 }
 
 // ===== الحساب =====
@@ -656,40 +649,8 @@ $("u-save").addEventListener("click", async () => {
   $("u-save").disabled = false;
 });
 
-// ===== الأعداد من الرواتب =====
-function renderCountsStatus() {
-  const s = S.summary;
-  $("c-status").innerHTML = s
-    ? `آخر ملخص${S.summaryMonth !== S.month ? ` (لشهر ${monthLabel(S.summaryMonth)})` : ""}: ${fmt(s.total)} سجل، من رواتب <b>${esc(s.period || "—")}</b>، اتحدّث ${s.computed_at?.toDate ? dTxt(s.computed_at, { time: true }) : ""}.`
-    : "مفيش ملخص لسه.";
-}
-$("c-run").addEventListener("click", async () => {
-  const msg = $("c-msg"); hide(msg);
-  if (!await ask(`هيقرا شيت الرواتب المرفوع حالياً كله مرة واحدة ويحفظ الملخص لشهر ${monthLabel(S.month)}. نكمل؟`)) return;
-  $("c-run").disabled = true; show(msg, "info", "جاري القراءة...");
-  try {
-    const snap = await freshRead("payroll", () => getDocs(collection(db, "payroll")));
-    const seen = new Set(), counts = new Map(), periods = {};
-    snap.forEach(d => {
-      const r = d.data(), data = r.data || {}, f = {};
-      Object.keys(data).forEach(k => f[norm(k)] = data[k]);
-      const code = norm(r.employee_code); if (!code || seen.has(code)) return; seen.add(code);
-      const site = norm(f["الفرع \\ المصنع"] ?? f["الفرع \\\\ المصنع"] ?? f["موقع العمل"]);
-      const job = norm(f["الوظيفة"]), type = norm(f["نوع الوظيفة"]), per = norm(f["فترة القبض"]);
-      if (per) periods[per] = (periods[per] || 0) + 1;
-      if (!site || !job) return;
-      const k = site + "|" + job + "|" + type;
-      counts.set(k, { site, job, type, n: (counts.get(k)?.n || 0) + 1 });
-    });
-    if (!seen.size) throw new Error("شيت الرواتب فاضي أو مش مرفوع.");
-    if (!counts.size) throw new Error("مش لاقي عمود \"الفرع \\ المصنع\" أو \"الوظيفة\" في الرواتب.");
-    const period = Object.entries(periods).sort((a, b) => b[1] - a[1]).map(([p]) => p).slice(0, 3).join(" / ");
-    await setDoc(doc(db, "headcount_summary", S.month), { month: S.month, counts: [...counts.values()], total: seen.size, period, computed_at: serverTimestamp(), computed_by: auth.currentUser.uid });
-    show(msg, "ok", `اتحدّث: ${fmt(seen.size)} موظف.`);
-    await loadMonth();
-  } catch (err) { show(msg, "err", "ماتحدّثش: " + err.message); }
-  $("c-run").disabled = false;
-});
+// «الأعداد من الرواتب» اتشال 1-12-2026: كان بيقرا جدول الرواتب كله (بالأرقام القومية) في المتصفح عشان سطر حالة بس،
+// وعكس قرار إن السجل الموحد هو المصدر الوحيد. headcount_summary مابقاش حد بيقراه ولا بيكتبه.
 
 // ===== الإعدادات =====
 const ED = { loc: [], pos: [], ovr: [], split: [] };

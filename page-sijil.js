@@ -10,15 +10,23 @@ const SHARQIA = "الشرقية للدخان";
 // السجل كله بيتقري مرة، وبعدها التحديثات بس (updated_at) — محفوظ في المتصفح عشان القراية ماتتكررش كل مرة
 const S = { all: new Map(), scoped: null, role: null };
 // نسخة السجل في المتصفح (عشان مانقراش آلاف العمال من Firestore كل مرة): لكل حساب لوحده، وبتتمسح مع الخروج
-// أو لما الصفحة تتفتح من غير دخول، وبتتجاهل لو أقدم من 7 أيام — عشان الأرقام القومية والتليفونات ماتفضلش على جهاز حد خرج
+// أو لما الصفحة تتفتح من غير دخول، أو لما التاب يتقفل (sessionStorage) — عشان الأرقام القومية والتليفونات ماتفضلش على جهاز حد خرج
 const CACHE_PREFIX = "sijil_v1";
 // أ13 و ب5: النسخة بتتحمّل كاملة من جديد كل يوم (التحديث الجزئى بيجيب اللى اتغيّر بس، فاللى اتمسح أو اتعدّل
 // من غير updated_at كان بيفضل بالقديم)، وزرار «تحديث» = تحميل كامل. كانت 7 أيام والوقت بيتجدد مع كل فتح
 const CACHE_MAX_MS = 864e5;
 const cacheKey = () => CACHE_PREFIX + "_" + (auth.currentUser?.uid || "");
+// 1-12-2026 (مراجعة الأمان): النسخة بقت في sessionStorage — بتفضل مع تحديث الصفحة (F5) في نفس التاب بس،
+// وبتتمسح أول ما التاب أو المتصفح يتقفل، بدل ما السجل كله (أرقام قومية وتليفونات) يفضل على الجهاز لحد 24 ساعة.
+// التمن: تاب جديد = تحميل كامل للسجل من Firestore.
+const STORE = (() => { try { return window.sessionStorage; } catch (e) { return null; } })();
 function purgeCache() {
-  try { Object.keys(localStorage).filter(k => k.startsWith(CACHE_PREFIX)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  for (const st of [STORE, (() => { try { return localStorage; } catch (e) { return null; } })()]) {
+    try { if (st) Object.keys(st).filter(k => k.startsWith(CACHE_PREFIX)).forEach(k => st.removeItem(k)); } catch (e) {}
+  }
 }
+// النسخ القديمة اللى كانت في localStorage: تتمسح أول ما الصفحة تتفتح
+try { Object.keys(localStorage).filter(k => k.startsWith(CACHE_PREFIX)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
 const FIELDS = ["code", "portal_code", "nid", "name", "phone", "birth", "company", "group", "site", "job", "type", "status",
   "hire_date", "left_date", "left_reason", "blacklist", "todo"];
 function slim(d) {
@@ -30,11 +38,11 @@ function slim(d) {
   return o;
 }
 function loadCache() {
-  try { const c = JSON.parse(localStorage.getItem(cacheKey()) || "null"); if (c && c.v === 1 && Date.now() - (c.full_at || 0) < CACHE_MAX_MS) return c; } catch (e) {}
+  try { const c = JSON.parse(STORE?.getItem(cacheKey()) || "null"); if (c && c.v === 1 && Date.now() - (c.full_at || 0) < CACHE_MAX_MS) return c; } catch (e) {}
   return null;
 }
 function saveCache(maxU, fullAt) {
-  try { localStorage.setItem(cacheKey(), JSON.stringify({ v: 1, at: Date.now(), full_at: fullAt, maxU, rows: [...S.all.values()] })); } catch (e) {}   // لو المساحة مش كفاية: من غير حفظ
+  try { STORE?.setItem(cacheKey(), JSON.stringify({ v: 1, at: Date.now(), full_at: fullAt, maxU, rows: [...S.all.values()] })); } catch (e) {}   // لو المساحة مش كفاية: من غير حفظ
 }
 async function load(full) {
   show($("msg"), "info", "بيحمّل السجل…");
