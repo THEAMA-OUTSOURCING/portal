@@ -1123,6 +1123,11 @@ function initBlacklist() {
   // الإضافة والشيل للأدمن وHR اللي ليه كل الفروع بس (زي الـ Rules)، والباقي بيشوف القايمة بس
   const canBL = S.role === "admin" || (S.role === "hr" && !S.scoped);
   $("bl-form").classList.toggle("hidden", !canBL);
+  // القايمة كلها لحسابات كل الفروع والمشاهد بس (الـ Rules 1-12-2026) — الـ HR والمحاسب بفروع مابيقروهاش
+  if (S.scoped) {
+    $("bl-list").innerHTML = `<tr><td colspan="5" class="muted">القايمة السودا الكاملة لحسابات كل الفروع بس. اللي عليه بلاك ليست بيترفض لوحده لما يتطلب تعيينه.</td></tr>`;
+    return;
+  }
   onSnapshot(collection(db, "blacklist_info"), snap => {
     const rows = snap.docs.map(d => d.data()).sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0));
     $("bl-list").innerHTML = rows.length ? rows.map(x => `<tr><td>${esc(x.name)}</td><td style="direction:ltr;text-align:right">${esc(x.nid)}</td><td>${esc(x.reason)}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td><td class="muted">${esc(x.by_email || "")}</td><td>${canBL ? `<button class="btn danger small" data-blrm="${esc(x.nid)}">شيل</button>` : ""}</td></tr>`).join("")
