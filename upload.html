@@ -70,6 +70,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
  table{display:block;overflow-x:auto;white-space:nowrap;}
 }
 }
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
@@ -91,7 +92,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       <input type="password" id="l-pass" placeholder="الباسورد" dir="ltr" autocomplete="current-password" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
   <div id="denied" class="card center hidden"><h2>الصفحة دي للأدمن بس حالياً</h2><a class="btn" href="index.html" style="margin-top:12px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">رجوع للبوابة</a> <button class="btn sec" id="d-out" style="margin-top:12px;">خروج</button></div>
 
@@ -111,7 +112,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <label class="f">السنة<input type="number" id="e-year" style="width:100px"></label>
         <button class="btn sec" id="e-go">اقرا الشهر ده</button>
       </div>
-      <div class="msg" id="f-msg"></div>
+      <div class="msg" id="f-msg" role="status" aria-live="polite"></div>
     </div>
 
     <div class="card hidden" id="preview">
@@ -126,7 +127,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       <div id="p-over"></div>
       <div id="p-issues"></div>
       <div class="row" style="margin-top:12px;"><button class="btn" id="save" disabled>احفظ الحضور (معتمد)</button></div>
-      <div class="msg" id="s-msg"></div>
+      <div class="msg" id="s-msg" role="status" aria-live="polite"></div>
     </div>
 
     <div class="card">
@@ -134,7 +135,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       <p class="muted" style="margin-bottom:8px;">الوظيفة في الحضور بتتاخد من السجل على حسب اليوم — وتغيير الوظيفة في بيبسي وشيبسي والإمداد بيبدأ من أول الشهر اللي اتعتمد فيه. لو تغيير وظيفة اتعتمد بعد ما الحضور اترفع، اختار الشهر ودوس «راجع»: بيعدّل الوظيفة بس في الأيام اللي اترفعت (الحالة والعدد زي ما هم).</p>
       <div class="row"><label class="f">الشهر<input type="month" id="j-month"></label><button class="btn sec" id="j-scan">راجع</button><button class="btn" id="j-go" disabled>طابق</button></div>
       <div id="j-out"></div>
-      <div class="msg" id="j-msg"></div>
+      <div class="msg" id="j-msg" role="status" aria-live="polite"></div>
     </div>
   </div>
 </div>

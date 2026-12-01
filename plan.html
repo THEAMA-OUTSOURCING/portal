@@ -33,7 +33,7 @@ input,button,select{font-family:inherit;font-size:14px;}
 input[type=text],input[type=password],input[type=email],input[type=number],input[type=date],select{padding:8px 10px;border:1px solid #ddd;border-radius:8px;background:#fff;color:#222;}
 input:focus,select:focus{outline:none;border-color:#c0392b;}
 input[type=file]{width:100%;padding:8px;font-size:13px;border:1px dashed #ccc;border-radius:8px;background:#fafafa;cursor:pointer;}
-button:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 .wrap{max-width:1080px;margin:0 auto;}
 .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:nowrap;}
 .top>div:first-child{min-width:0;}
@@ -172,7 +172,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       <input type="password" id="l-pass" placeholder="الباسورد" autocomplete="current-password" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
 
   <div id="denied" class="card center hidden">
@@ -209,7 +209,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
 
     <!-- الداشبورد -->
     <section data-panel="dash">
-      <div class="msg warn" id="dash-warn"></div>
+      <div class="msg warn" id="dash-warn" role="status" aria-live="polite"></div>
       <div id="dash-empty" class="card hidden"></div>
       <div id="dash-body">
         <div class="row" style="margin-bottom:12px;">
@@ -236,7 +236,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <div class="row" style="margin-bottom:8px;"><button class="chip" id="chg-only" aria-pressed="true">التغييرات بس</button>
             <button class="btn sec small admin-only" id="chg-send"><i class="ti ti-bell"></i> ابعت التغييرات</button></div>
           <div id="chg-box" class="hidden" style="margin-bottom:12px;">
-            <div class="msg" id="chg-msg"></div>
+            <div class="msg" id="chg-msg" role="status" aria-live="polite"></div>
             <div id="chg-preview"></div>
             <div class="row" id="chg-acts" style="margin-top:10px;"><button class="btn" id="chg-go">تأكيد الإرسال</button><button class="btn sec" id="chg-cancel">إلغاء</button></div>
           </div>
@@ -258,7 +258,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label class="wide">السبب أو المرجع<input type="text" id="a-reason" placeholder="مثلاً: إيميل من العميل يوم 12"></label>
           <div><button class="btn" id="a-save">حفظ التعديل</button></div>
         </div>
-        <div class="msg" id="a-msg"></div>
+        <div class="msg" id="a-msg" role="status" aria-live="polite"></div>
       </div>
       <div class="card">
         <h2>سجل تعديلات الشهر</h2>
@@ -267,7 +267,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <div class="row"><button class="btn sec small" id="a-send" disabled><i class="ti ti-bell"></i> ابعت المختار</button>
             <span class="muted">علّم على تعديل أو أكتر وابعتهم إشعار على الجرس (من غير السبب).</span></div>
           <div id="a-send-box" class="hidden" style="margin-top:10px;">
-            <div class="msg" id="a-send-msg"></div>
+            <div class="msg" id="a-send-msg" role="status" aria-live="polite"></div>
             <div id="a-send-preview"></div>
             <div class="row hidden" id="a-send-acts" style="margin-top:10px;"><button class="btn" id="a-send-go">تأكيد الإرسال</button><button class="btn sec" id="a-send-cancel">إلغاء</button></div>
           </div>
@@ -286,12 +286,12 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label class="muted" for="u-month">لشهر</label><input type="month" id="u-month">
           <button class="btn sec" id="u-read">اقرا الشيت</button>
         </div>
-        <div class="msg" id="u-msg"></div>
+        <div class="msg" id="u-msg" role="status" aria-live="polite"></div>
       </div>
       <div class="card hidden" id="u-preview">
         <h2>مراجعة قبل الحفظ</h2>
         <div id="u-summary" style="margin-bottom:10px;"></div>
-        <div class="msg warn" id="u-warn"></div>
+        <div class="msg warn" id="u-warn" role="status" aria-live="polite"></div>
         <div class="tbl"><table><thead><tr><th>الموقع في شيت العميل</th><th>الوظيفة</th><th class="n">آخر رقم ساري</th><th class="n">الشيت الجديد</th><th class="n">الفرق</th></tr></thead><tbody id="u-table"></tbody></table></div>
         <div class="row" style="margin-top:12px;"><button class="btn" id="u-save">حفظ الشيت</button><button class="btn sec" id="u-cancel">إلغاء</button></div>
       </div>
@@ -311,7 +311,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="cd-new" checked> اللي ما اتصدروش بس</label>
           <button class="btn no-view" id="cd-exp" type="button">تصدير إكسيل</button><button class="btn sec" id="cd-old" type="button" title="القايمة فيها آخر 3 شهور بس">عرض الأقدم</button>
         </div>
-        <div class="msg" id="cd-msg"></div>
+        <div class="msg" id="cd-msg" role="status" aria-live="polite"></div>
         <div class="tbl" style="margin-top:8px;"><table><thead><tr><th>الكود</th><th>الاسم</th><th>الرقم القومي</th><th>التليفون</th><th>الموقع</th><th>الوظيفة</th><th>النوع</th><th>أول يوم</th><th>اتكوّد</th><th>اتصدّر</th></tr></thead><tbody id="cd-list"></tbody></table></div>
         </details>
       </div>
@@ -324,7 +324,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label class="f">ملف الربط (Excel)<input type="file" id="mc-map" accept=".xlsx,.xls"></label>
           <label class="f">الكارنيهات (PDF)<input type="file" id="mc-pdf" accept=".pdf" multiple></label>
         </div>
-        <div class="msg" id="mc-msg" style="white-space:pre-line;"></div>
+        <div class="msg" id="mc-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
         <div class="hidden" id="mc-prev">
           <div class="tbl" style="margin-top:10px;"><table><thead><tr><th>الملف</th><th>رقم الشهادة</th><th>الكود</th><th>الاسم</th><th>الحالة</th></tr></thead><tbody id="mc-list"></tbody></table></div>
           <label class="row" style="flex-direction:row;gap:6px;margin-top:8px;"><input type="checkbox" id="mc-over"> استبدل الكارنيهات القديمة (الأصفر)</label>
@@ -341,7 +341,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <input id="bl-note" aria-label="ملاحظة" placeholder="ملاحظة" style="width:200px">
           <button class="btn" id="bl-add">إضافة</button>
         </div>
-        <div class="msg" id="bl-msg"></div>
+        <div class="msg" id="bl-msg" role="status" aria-live="polite"></div>
         <div class="tbl"><table><thead><tr><th>الاسم</th><th>الرقم القومي</th><th>السبب</th><th>بواسطة</th><th></th></tr></thead><tbody id="bl-list"></tbody></table></div></details>
       </div>
       <div class="card admin-only">
@@ -354,7 +354,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label>أول يوم شغل<input type="date" id="sw-day"></label>
           <button class="btn" id="sw-add">ابعت للـ HR</button>
         </div>
-        <div class="msg" id="sw-msg"></div>
+        <div class="msg" id="sw-msg" role="status" aria-live="polite"></div>
         <p class="muted" style="margin:10px 0 6px;">أو ارفع شيت فيه كذا كابتن: أعمدة <b>الاسم</b> و<b>رقم البطاقة</b> (أو الرقم القومي) و<b>رقم الهاتف</b> و<b>بداية عمل</b>. هتشوفهم قبل الإرسال، وكل واحد بيروح طلب لوحده للـ HR.</p>
         <input type="file" id="sw-file" aria-label="شيت كباتن سويفل" accept=".xlsx,.xls">
         <div class="hidden" id="sw-prev">
@@ -367,7 +367,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <p class="muted" style="margin-bottom:8px;">شيت فيه عمود <b>الكود</b>، ومعاه عمود أو أكتر من: <b>النوع</b> (أساسي / يومية / مشي)، <b>الوظيفة</b>، <b>الموقع</b>، <b>ساري من</b>، <b>ملاحظة</b>. ولعامل جديد مالوش كود: سيب الكود فاضي واكتب <b>الاسم</b> رباعي و<b>الرقم القومي</b> و<b>التليفون</b> و<b>الموقع</b> و<b>النوع</b> و<b>الوظيفة</b> (من غير بطاقة، والمشرف يرفعها بعدين). هتشوف المقارنة قبل الحفظ.
           كل سطر بيروح طلب للـ HR (طلب HR الفرع بيتم اعتماده على طول، وطلب الأدمن بيستنى الـ HR).</p>
         <input type="file" id="w-file" aria-label="إكسيل التعديلات" accept=".xlsx,.xls">
-        <div class="msg" id="w-up-msg"></div>
+        <div class="msg" id="w-up-msg" role="status" aria-live="polite"></div>
         <div class="hidden" id="w-preview">
           <div class="tbl" style="margin-top:10px;"><table><thead><tr><th>الكود</th><th>الاسم</th><th>دلوقتي</th><th>الجديد</th><th></th></tr></thead><tbody id="w-prev-list"></tbody></table></div>
           <div class="row" style="margin-top:10px;"><button class="btn" id="w-apply">حفظ التعديلات</button><button class="btn sec" id="w-discard">إلغاء</button></div>
@@ -413,13 +413,13 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label class="wide">ملاحظة (اختياري)<input type="text" id="w-note"></label>
           <div class="row"><button class="btn" id="w-save">ابعت التعديل</button><button class="btn sec" id="w-cancel">إلغاء</button></div>
         </div>
-        <div class="msg" id="w-msg"></div>
+        <div class="msg" id="w-msg" role="status" aria-live="polite"></div>
       </div>
     </section>
 
     <!-- الحسابات -->
     <section data-panel="accounts" class="hidden">
-      <div class="msg warn" id="ac-server"></div>
+      <div class="msg warn" id="ac-server" role="status" aria-live="polite"></div>
       <div class="card">
         <h2>حسابات المواقع والإدارة</h2>
         <p class="muted" style="margin-bottom:10px;">الحسابات اللي في التصميم. دوس "إنشاء" للي لسه مااتعملش، والسيرفر هيعمله بباسورد مؤقت يظهرلك مرة واحدة.</p>
@@ -437,7 +437,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
           <label class="row" style="flex-direction:row;gap:6px;color:#222;"><input type="checkbox" id="ac-disabled"> الحساب متوقف</label>
           <div><button class="btn" id="ac-save">حفظ</button></div>
         </div>
-        <div class="msg" id="ac-msg"></div>
+        <div class="msg" id="ac-msg" role="status" aria-live="polite"></div>
         <div id="ac-secret" class="hidden" style="margin-top:10px;padding:12px;border:1px dashed #c0392b;border-radius:8px;">
           <div class="muted">الباسورد المؤقت (اتمسح من السيستم بعد 10 دقايق، انسخه وابعته لصاحب الحساب):</div>
           <div class="row" style="margin-top:6px;"><code id="ac-secret-val" style="font-size:20px;letter-spacing:1px;direction:ltr;"></code><button class="btn sec small" id="ac-copy">نسخ</button></div>
@@ -452,7 +452,7 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
 
     <!-- الإعدادات -->
     <section data-panel="settings" class="hidden">
-      <div class="msg warn" id="s-empty"></div>
+      <div class="msg warn" id="s-empty" role="status" aria-live="polite"></div>
       <div class="card">
         <h2>المواقع: شيت العميل ← شيت الرواتب</h2>
         <div class="tbl set-tbl"><table><thead><tr><th>Work Location</th><th>موقع العمل في الرواتب</th><th></th></tr></thead><tbody id="s-loc"></tbody></table></div>
@@ -476,14 +476,14 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <button class="btn sec small" data-add="split" style="margin-top:8px;">+ توزيع</button>
       </div>
       <div class="row"><button class="btn" id="s-save">حفظ الإعدادات</button><button class="btn sec" id="s-default">تحميل الإعدادات المبدئية</button></div>
-      <div class="msg" id="s-msg"></div>
+      <div class="msg" id="s-msg" role="status" aria-live="polite"></div>
       <div class="card" style="margin-top:12px;">
         <h2>جدول الأكواد الإنجليزي (للبصمة)</h2>
         <p class="muted" style="margin-bottom:8px;">كل سطر: الكود العربي <b>الموقع/الوظيفة/القسم</b> وكود العميل (CODE - HC). «تصدير البصمة» في صفحة التقارير بياخد كود كل عامل من هنا (القسم من «ترتيب الكشف»). تقدر ترفع تابة CODE من شيت «قوة كاملة»: السطور الجديدة بتتضاف، واللي موجود بيتحدّث.</p>
         <div class="row" style="margin-bottom:8px;"><input type="file" id="jc-file" aria-label="جدول الأكواد (إكسيل)" accept=".xlsx,.xls,.xlsm"><button class="btn sec small" id="jc-add">+ سطر</button></div>
         <div class="tbl set-tbl"><table><thead><tr><th>الكود العربي</th><th>CODE - HC</th><th></th></tr></thead><tbody id="jc-list"></tbody></table></div>
         <div class="row" style="margin-top:8px;"><button class="btn" id="jc-save">حفظ الجدول</button></div>
-        <div class="msg" id="jc-msg"></div>
+        <div class="msg" id="jc-msg" role="status" aria-live="polite"></div>
       </div>
     </section>
   </div>

@@ -31,7 +31,7 @@ body{font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;background:
 input,button,select{font-family:inherit;font-size:15px;}
 input[type=email],input[type=password],input[type=date],select{width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:10px;background:#fff;color:#222;}
 input:focus,select:focus{outline:none;border-color:#c0392b;}
-button:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 .wrap{max-width:760px;margin:0 auto;}
 .card{background:#fff;border:1px solid #e5e5e5;border-radius:14px;padding:14px 16px;margin-bottom:12px;}
 h1{font-size:19px;font-weight:600;}
@@ -209,7 +209,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
       <input type="password" id="l-pass" placeholder="الباسورد" autocomplete="current-password" dir="ltr" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
 
   <div id="denied" class="card center hidden">
@@ -231,11 +231,11 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
         <label class="grow"><span class="muted">يوم الحضور</span><input type="date" id="date"></label>
       </div>
       <div class="steps hidden" id="steps" aria-label="الخطوات"></div>
-      <div class="msg" id="deadline"></div>
-      <div class="msg" id="day-state"></div>
+      <div class="msg" id="deadline" role="status" aria-live="polite"></div>
+      <div class="msg" id="day-state" role="status" aria-live="polite"></div>
       <div id="refresh-box" class="hidden" style="margin-top:6px;"><button class="btn sec small" id="refresh-times">تحديث الساعات من القراءة</button>
         <span class="muted" style="font-size:12px;">للأدمن: بعد إعادة قراءة الصور — بيحدّث الساعات ويضيف البدلاء الحاضرين الجداد، من غير ما يغيّر حالة اليوم أو قرارات المشرف</span>
-        <div class="msg" id="refresh-msg" style="white-space:pre-line;"></div></div>
+        <div class="msg" id="refresh-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div></div>
     </div>
 
     <div class="card" id="upload-card">
@@ -257,7 +257,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
       <input type="file" id="cam" accept="image/*" capture="environment" class="hidden">
       <input type="file" id="file" accept="image/*" multiple class="hidden">
       <input type="file" id="rep-file" aria-label="صورة" accept="image/*" class="hidden">
-      <div class="msg" id="up-msg"></div>
+      <div class="msg" id="up-msg" role="status" aria-live="polite"></div>
       <div class="pages" id="pages"></div>
     </div>
 
@@ -273,19 +273,19 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
       <h2>طلبات تم ردها — محتاجة تستكمل</h2>
       <p class="muted" style="margin-bottom:8px;">الـ HR رد طلبات الإضافة دي علشان فيها حاجة ناقصة. العامل مش هيظهر في الكشف ولا هيتسجله حضور لحد ما تستكمل الناقص والـ HR يعتمد.</p>
       <div id="ret-list"></div>
-      <div class="msg" id="ret-msg"></div>
+      <div class="msg" id="ret-msg" role="status" aria-live="polite"></div>
     </div>
 
     <div class="card hidden" id="fiche-card">
       <h2>عمال جداد: الفيش والبطاقة</h2>
       <details class="why"><summary>الشرح</summary><p class="muted">الفيش (صحيفة الحالة الجنائية) لازم يترفع خلال 5 أيام عمل من أول يوم حضور. بعد المهلة، حضور العامل بيتقفل لحد ما يترفع.</p></details>
       <div id="fiche-list"></div>
-      <div class="msg" id="f-msg"></div>
+      <div class="msg" id="f-msg" role="status" aria-live="polite"></div>
     </div>
 
     <div id="review" class="hidden">
       <div class="stats" id="stats"></div>
-      <div class="msg" id="checks"></div>
+      <div class="msg" id="checks" role="status" aria-live="polite"></div>
       <details class="card fold plan" id="plan-card">
         <summary><span class="fold-ic"><i class="ti ti-users-group"></i></span><span class="fold-t"><h2>العدد المطلوب</h2><small id="plan-sum">الحاضرين مقابل المطلوب لكل وظيفة</small></span></summary>
         <div id="plan-box"></div>
@@ -306,7 +306,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
         <div class="c-sum hidden" id="c-sum"></div>
         <button class="btn ok block" id="confirm">تأكيد الحضور</button>
         <button class="btn sec block hidden" id="back-acc" style="margin-top:6px;">رجّع اليوم للمحاسب يراجعه ويعتمده</button>
-        <div class="msg" id="c-msg"></div>
+        <div class="msg" id="c-msg" role="status" aria-live="polite"></div>
       </div>
     </div>
 
@@ -353,14 +353,14 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
         <button class="btn danger" id="m-remove-save">شيل من الكشف</button>
       </div>
       <div id="m-removed" style="margin-top:10px;"></div>
-      <div class="msg" id="m-msg"></div>
+      <div class="msg" id="m-msg" role="status" aria-live="polite"></div>
     </details>
 
     <details class="card fold" id="lv-card">
       <summary><span class="fold-ic"><i class="ti ti-calendar-plus"></i></span><span class="fold-t"><h2>الطلبات: إجازة ومرضي وقوة</h2><small>طلب جديد · الطلبات اللي اتبعتت</small></span><span class="fold-badge hidden" id="lv-badge"></span></summary>
       <details class="why"><summary>الشرح</summary><p class="muted">اختار العامل والنوع والأيام، وصوّر الورقة (التقرير الطبي أو طلب الإجازة). الطلب بيروح للـ HR، وبعده لاعتماد العميل.</p></details>
       <button class="btn sec" id="lv-new"><i class="ti ti-calendar-plus"></i> طلب جديد</button>
-      <div class="msg" id="lv-msg"></div>
+      <div class="msg" id="lv-msg" role="status" aria-live="polite"></div>
       <div id="lv-list" style="margin-top:10px;"></div>
     </details>
   </div>
@@ -375,7 +375,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
     <input type="file" id="fm-file" accept="image/*" class="hidden">
     <div id="fm-thumbs" class="row" style="margin-top:10px;"></div>
     <button class="btn block" id="fm-send" style="margin-top:10px;" disabled>ابعت الفيش</button>
-    <div class="msg" id="fm-msg"></div>
+    <div class="msg" id="fm-msg" role="status" aria-live="polite"></div>
   </div>
 </div>
 <div class="modal hidden" id="lvm">
@@ -405,7 +405,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
     <input type="file" id="lv-cam2" accept="image/*" capture="environment" class="hidden">
     <input type="file" id="lv-file2" accept="image/*" multiple class="hidden">
     <button class="btn block" id="lv-send" style="margin-top:12px;" disabled>ابعت الطلب</button>
-    <div class="msg" id="lv-m"></div>
+    <div class="msg" id="lv-m" role="status" aria-live="polite"></div>
   </div>
 </div>
 <div class="modal hidden" id="ncm">
@@ -421,7 +421,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
       <option value="">— اختار النوع —</option><option value="اساسي">أساسي (على الكشف)</option>
       <option value="بديل راحات">بديل راحات (قايمة البدلاء)</option><option value="يومية">يومية (قايمة البدلاء)</option></select></label>
     <button class="btn block" id="nc-ok" style="margin-top:6px;">إضافة</button>
-    <div class="msg" id="nc-msg"></div>
+    <div class="msg" id="nc-msg" role="status" aria-live="polite"></div>
   </div>
 </div>
 <div class="modal hidden" id="idm">
@@ -454,12 +454,12 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
     <input type="file" id="idm-back-cam" accept="image/*" capture="environment" class="hidden" data-side="back">
     <input type="file" id="idm-back-file" accept="image/*" class="hidden" data-side="back">
     <button class="btn block" id="idm-send" style="margin-top:10px;" disabled>ابعت البطاقة للقراءة</button>
-    <div class="msg" id="idm-msg"></div>
+    <div class="msg" id="idm-msg" role="status" aria-live="polite"></div>
     <div id="idm-result" class="hidden" style="margin-top:10px;border:1px solid #e5e5e5;border-radius:12px;padding:12px;">
       <div><span class="muted">الاسم:</span> <b id="idm-name"></b></div>
       <div><span class="muted">الرقم القومي:</span> <b id="idm-nid" dir="ltr"></b></div>
       <div><span class="muted">السن:</span> <b id="idm-age"></b></div>
-      <div class="msg warn" id="idm-warn"></div>
+      <div class="msg warn" id="idm-warn" role="status" aria-live="polite"></div>
       <button class="btn block" id="idm-ok" style="margin-top:10px;">تأكيد الإضافة</button>
     </div>
   </div>

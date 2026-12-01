@@ -79,6 +79,7 @@ th,td{border-bottom:1px solid #eee;padding:7px 6px;text-align:right;}
 th{color:#6a6e75;font-weight:500;}
 .num{font-variant-numeric:tabular-nums;text-align:center;}
 @media(max-width:600px){body{padding:10px;} .row>label.f{flex:1 1 calc(50% - 10px);} .row>label.f :is(input,select){width:100%;}}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
@@ -100,7 +101,7 @@ th{color:#6a6e75;font-weight:500;}
       <input type="password" id="l-pass" placeholder="الباسورد" dir="ltr" autocomplete="current-password" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
   <div id="denied" class="card center hidden"><h2>الصفحة دي مش متاحة للحساب ده</h2><a class="btn" href="index.html" style="margin-top:12px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">رجوع للبوابة</a> <button class="btn sec" id="d-out" style="margin-top:12px;">خروج</button></div>
 
@@ -116,7 +117,7 @@ th{color:#6a6e75;font-weight:500;}
         <label class="f" style="flex:1;min-width:180px;">الفرع<select id="site"></select></label>
         <span class="chip gray br" id="cycle-chip">—</span>
       </div>
-      <div class="msg br" id="cy-msg"></div>
+      <div class="msg br" id="cy-msg" role="status" aria-live="polite"></div>
     </div>
 
     <!-- المخزن العام (الأدمن بس): شراء، وصرف للفروع في اتجاه واحد -->
@@ -143,7 +144,7 @@ th{color:#6a6e75;font-weight:500;}
         <button class="btn" id="so-add">اصرف</button>
       </div>
       <p class="muted" style="margin-top:6px;">الكمية بتنقص من المخزن العام وتزيد في مخزون الفرع مع بعض. الصرف في اتجاه واحد بس.</p>
-      <div class="msg" id="so-msg"></div>
+      <div class="msg" id="so-msg" role="status" aria-live="polite"></div>
     </div>
     <div class="card st">
       <div class="row" style="justify-content:space-between;align-items:center;">
@@ -175,7 +176,7 @@ th{color:#6a6e75;font-weight:500;}
         <button class="btn" id="st-add">اضف للمخزون</button>
       </div>
       <p class="muted" style="margin-top:6px;">الدفعة مش بتتمسح ولا تتعدّل. لو فيه غلط سجّل نفس الصنف والمقاس بالسالب (مثلاً -3).</p>
-      <div class="msg" id="st-msg"></div>
+      <div class="msg" id="st-msg" role="status" aria-live="polite"></div>
       <details style="margin-top:8px;"><summary class="muted" style="cursor:pointer;">سجل الدفعات</summary>
         <div style="overflow-x:auto;"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>المقاس</th><th class="num">العدد</th><th>ملاحظة</th></tr></thead><tbody id="st-log"></tbody></table></div>
       </details>
@@ -193,7 +194,7 @@ th{color:#6a6e75;font-weight:500;}
         <button id="f-wait">ناقصه حاجة</button>
       </div>
     </div>
-    <div class="msg br" id="w-msg"></div>
+    <div class="msg br" id="w-msg" role="status" aria-live="polite"></div>
     <div id="jobs" class="br"></div>
 
     <div class="card left hidden br" id="left-card">
@@ -211,7 +212,7 @@ th{color:#6a6e75;font-weight:500;}
         <button class="btn sec" id="rep-left">خرجوا قبل نهاية الدورة</button>
         <button class="btn sec" id="rep-log">سجل العهدة للي خرجوا</button>
       </div>
-      <div class="msg" id="rep-msg"></div>
+      <div class="msg" id="rep-msg" role="status" aria-live="polite"></div>
       <div id="rep-out" style="margin-top:10px;"></div>
     </div>
   </div>

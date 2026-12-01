@@ -110,6 +110,7 @@ tbody tr{cursor:pointer;} tbody tr:hover{background:#fbeceb;}
 .sec{border-top:1px solid #eee;margin-top:12px;padding-top:10px;} .sec h3{font-size:14px;margin-bottom:6px;}
 .hist li{margin:0 18px 4px 0;font-size:13px;}
 @media(max-width:600px){.kv{grid-template-columns:110px 1fr;}}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
@@ -130,7 +131,7 @@ tbody tr{cursor:pointer;} tbody tr:hover{background:#fbeceb;}
       <input type="password" id="l-pass" placeholder="الباسورد" dir="ltr" autocomplete="current-password" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
   <div id="denied" class="card center hidden"><h2>الصفحة دي لسه تحت المراجعة — مش متاحة لحسابك دلوقتي</h2><a class="btn" href="index.html" style="margin-top:12px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">رجوع للبوابة</a> <button class="btn sec" id="d-out" style="margin-top:12px;">خروج</button></div>
 
@@ -154,7 +155,7 @@ tbody tr{cursor:pointer;} tbody tr:hover{background:#fbeceb;}
       <details class="why" style="margin-top:8px;"><summary>الشرح</summary><p class="muted">السجل الموحد: كل العمال الشغالين، واللي مشيوا ولسه مؤمن عليهم (أو مشيوا من أقل من 3 شهور).
         دوس على أي رقم تحت يطلّع القايمة دي، ودوس على أي عامل يفتح سجله كله (التأمين والتاريخ). «تصدير» بيطلّع القايمة اللي قدامك بكل البيانات.
         «مش مستحق» صحي = يومية / بديل راحات / الشرقية 1 / الإدارة اللي مالهاش صحي.</p></details>
-      <div class="msg" id="msg"></div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
     </div>
 
     <!-- ===== تحديث التأمين (الأدمن و HR) ===== -->
@@ -175,7 +176,7 @@ tbody tr{cursor:pointer;} tbody tr:hover{background:#fbeceb;}
         <button class="btn sec small" data-need="health">كشف المطلوب (إضافة / حذف)</button>
         <label class="btn small" style="display:inline-flex;align-items:center;">رفع الشيت<input type="file" accept=".xlsx,.xls" data-up="health" class="hidden"></label>
       </div>
-      <div class="msg" id="ins-msg" style="white-space:pre-line;"></div>
+      <div class="msg" id="ins-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       <div id="ins-prev" class="hidden" style="margin-top:10px;">
         <div class="tbl"><table><thead><tr><th>الكود</th><th>الاسم</th><th>الرقم القومي</th><th>الموقع</th><th>الحركة</th><th>التاريخ</th><th>الرقم</th><th>دلوقتي</th><th>النتيجة</th></tr></thead><tbody id="ins-list"></tbody></table></div>
         <div class="row" style="margin-top:10px;"><button class="btn ok" id="ins-save">احفظ في السجل</button><button class="btn sec" id="ins-cancel">إلغاء</button></div>

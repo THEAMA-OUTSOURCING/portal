@@ -109,6 +109,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
  .ev .ft:not(.edit)>.btn{flex:1 1 auto;}
 }
 }
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
@@ -130,7 +131,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
       <input type="password" id="l-pass" placeholder="الباسورد" dir="ltr" autocomplete="current-password" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
   <div id="denied" class="card center hidden"><h2>الصفحة دي للـ HR والأدمن بس</h2><a class="btn" href="index.html" style="margin-top:12px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">رجوع للبوابة</a> <button class="btn sec" id="d-out" style="margin-top:12px;">خروج</button></div>
 
@@ -159,7 +160,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
       </div>
       <details class="why"><summary>الشرح</summary><p class="muted" style="margin-top:8px;">الحالات جاية من: طلبات المشرفين في صفحة الحضور، ورفع الإكسيل هنا، وتطبيق الشرقية على Drive (بيتحدث كل ساعة). الإجازات والاستقالات والشرقية بيتم اعتمادها من HR تيما على طول؛ مرضي بيبسي والإمداد وشيبسي بس اللي بيستنى رد العميل بعد موافقة تيما، ولحد ما العميل يرد بيظهر في تقرير الحضور «في انتظار الاعتماد».</p></details>
       <div class="muted" id="sync" style="font-size:12px;"></div>
-      <div class="msg" id="msg" style="white-space:pre-line;"></div>
+      <div class="msg" id="msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
     </div>
     <div class="grid" id="list"></div>
     </section>
@@ -175,7 +176,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
         <label class="f">النوع<select id="wq-kind"><option value="">الكل</option><option value="hire">إضافة</option><option value="leave">خروج</option><option value="change">تغيير</option></select></label>
         <label class="f">بحث<input id="wq-q" placeholder="الاسم أو الكود أو الرقم القومي أو الموقع"></label>
       </div>
-      <div class="msg" id="wq-msg" style="white-space:pre-line;"></div>
+      <div class="msg" id="wq-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       <div id="wq-list"></div>
     </details>
     </section>
@@ -198,19 +199,19 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
       <div class="row" style="margin-top:8px;"><input type="file" id="sk-file" aria-label="إكسيل رد العميل على المرضي" accept=".xlsx,.xls" style="max-width:300px">
         <label class="f">إجمالي الأيام المعتمدة في إيميل العميل<input type="number" id="sk-total" min="0" style="width:120px;"></label>
         <button class="btn" id="sk-save" disabled>احفظ رد العميل</button></div>
-      <div class="msg" id="sk-msg" style="white-space:pre-line;"></div>
+      <div class="msg" id="sk-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       <div id="sk-fix" class="hidden" style="margin-top:14px;">
         <h2>تصليح مرضي اتقفل وفيه أيام مش معتمدة</h2>
         <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:6px;">قبل التعديل، رد العميل كان بيقفل الحالة كلها حتى لو فيها أيام العميل ماشافهاش. اختار الشهر فوق ودوس «راجع»: كل حالة معتمدة في الشهر ده وفيها أيام مش معتمدة بتتقفل عند آخر يوم معتمد، والأيام الباقية بتبقى «في انتظار الموافقة» وتطلع في تصدير المرحلة. الأيام اللي قبل الشهر ماتتغيرش. مفيش حاجة بتتحفظ غير لما تراجع الجدول وتدوس «صلّح».</p></details>
         <div class="row"><button class="btn sec" id="sk-fix-scan" type="button">راجع</button><button class="btn" id="sk-fix-go" type="button" disabled>صلّح الحالات دي</button></div>
         <div id="sk-fix-out" style="overflow-x:auto;margin-top:8px;"></div>
-        <div class="msg" id="sk-fix-msg" style="white-space:pre-line;"></div>
+        <div class="msg" id="sk-fix-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       </div>
       <div id="old-lv" class="hidden" style="margin-top:14px;">
         <h2>إجازات قديمة كانت مستنية العميل</h2>
         <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:6px;">الإجازة مابقتش بتستنى رد العميل. الإجازات دي اتوافق عليها من HR تيما قبل التعديل — اعتمدها مرة واحدة.</p></details>
         <div class="row"><button class="btn ok" id="old-lv-ok">اعتمد الإجازات دي</button><span class="muted" id="cl-count"></span></div>
-        <div class="msg" id="cl-msg" style="white-space:pre-line;"></div>
+        <div class="msg" id="cl-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       </div>
     </details>
     </section>
@@ -219,14 +220,14 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
       <summary><h2>رفع إجازات ومرضي من إكسيل (شيبسي / بيبسي / الإمداد / الشرقية)</h2></summary>
       <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">نزّل الشكل، املاه (سطر لكل إجازة أو مرضي)، وارفعه. كل سطر بيدخل هنا «مستني HR تيما». بعد الاعتماد النهائي بيظهر في تقرير الحضور: ج إجازة، خ إجازة بدون أجر، م مرضي. الجمعة مش بتتحسب في عدد الأيام.</p></details>
       <div class="row"><button class="btn sec" id="tpl">تنزيل الشكل (Excel)</button><input type="file" id="xf" aria-label="إكسيل الإجازات والمرضي" accept=".xlsx,.xls" style="max-width:320px"><button class="btn" id="xsave" disabled>ارفع</button></div>
-      <div class="msg" id="xmsg" style="white-space:pre-line;"></div>
+      <div class="msg" id="xmsg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
     </details>
     <details class="card fold no-view" open>
       <summary><h2>تصحيح نوع الإجازة (ج / خ)</h2></summary>
       <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">لحد ما يبقى فيه رصيد إجازات: أي إجازة بتتوافق بتتسجل ج. نزّل الإجازات في فترة، غيّر عمود «نوع الإجازة» لـ خ للي ملوش رصيد (أو العكس)، وارفع الشيت — اللي اتغيّر بس هو اللي بيتعدّل، والحضور بيتعدّل معاه.</p></details>
       <div class="row"><label class="f">من<input type="date" id="lk-from"></label><label class="f">لحد<input type="date" id="lk-to"></label>
         <button class="btn sec" id="lk-exp">تنزيل الإجازات</button><input type="file" id="lk-file" aria-label="إكسيل تصحيح الإجازات" accept=".xlsx,.xls" style="max-width:300px"><button class="btn" id="lk-save" disabled>احفظ التصحيح</button></div>
-      <div class="msg" id="lk-msg" style="white-space:pre-line;"></div>
+      <div class="msg" id="lk-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
     </details>
     </section>
     <section data-panel="rejected" class="hidden">
@@ -236,7 +237,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
       <div class="row"><label class="f">من<input type="date" id="rj-from"></label><label class="f">لحد<input type="date" id="rj-to"></label>
         <label class="f">النوع<select id="rj-ty"><option value="">الكل</option><option value="sick">مرضي</option><option value="leave">إجازة</option><option value="resign">استقالة</option></select></label>
         <button class="btn sec" id="rj-exp">تصدير المرفوض (Excel)</button></div>
-      <div class="msg" id="rj-msg"></div>
+      <div class="msg" id="rj-msg" role="status" aria-live="polite"></div>
     </details>
     </section>
   </div>

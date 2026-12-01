@@ -94,6 +94,7 @@ th{background:#1d2024;}
 #r-table .sk{position:sticky;right:0;z-index:1;background:#fff;box-shadow:-2px 0 0 #e5e5e5;}
 #r-table th.sk{z-index:3;background:#1d2024;}
 }
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c0392b">
@@ -119,7 +120,7 @@ th{background:#1d2024;}
       <input type="password" id="l-pass" placeholder="الباسورد" dir="ltr" autocomplete="current-password" aria-label="الباسورد">
       <button type="submit" class="btn" id="l-btn">دخول</button>
     </form>
-    <div class="msg err" id="l-err"></div>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
   </div>
   <div id="denied" class="card center hidden"><h2>الحساب ده مالوش صلاحية على التقارير</h2><a class="btn" href="index.html" style="margin-top:12px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">رجوع للبوابة</a> <button class="btn sec" id="d-out" style="margin-top:12px;">خروج</button></div>
 
@@ -154,7 +155,7 @@ th{background:#1d2024;}
           <button class="btn sec office-only hidden" id="r-xlsx" disabled><i class="ti ti-file-spreadsheet"></i> إكسيل</button></div>
         </div>
         <details class="why"><summary>الشرح</summary><p class="muted">1 = حاضر، غ = غايب، فاضي = مفيش حضور متأكد لليوم ده. في المواقع المرفوعة إكسيل الرمز بيظهر زي ما هو: ج إجازة، م/ض مرضي، ر راحة، ق توقف، ن نص يوم، ورقم = ساعات (إضافي). في الشرقية: الإجازات والمرضي المعتمدين من الـ HR بيظهروا ج / م، والمستقيل «س» من يوم تسجيل الاستقالة، والخانة اللي عليها إطار برتقالي = تعارض (حالة معتمدة والشيت بيقول حاضر). الجمعة والعطلات متلوّنة، واللي اشتغل فيها بيتحسب إضافي. الخانات الصفرا = متأكدة من المشرف ولسه ماتمش اعتمادها.</p></details>
-        <div class="msg" id="r-msg"></div>
+        <div class="msg" id="r-msg" role="status" aria-live="polite"></div>
       </div>
       <div class="card hidden" id="r-out">
         <div id="print-head"></div>
@@ -174,7 +175,7 @@ th{background:#1d2024;}
           <button class="btn" id="a-go">اعرض</button>
           <button class="btn sec" id="a-all" disabled>اعتماد كل المعروض</button>
         </div>
-        <div class="msg" id="a-msg"></div>
+        <div class="msg" id="a-msg" role="status" aria-live="polite"></div>
         <div class="row" style="margin-top:8px;"><label class="f" style="flex:1;min-width:220px;">بحث عن عامل في الأيام المعروضة<input id="a-q" placeholder="الاسم أو الرقم القومى أو الكود"></label></div>
         <div id="a-qres" class="hidden" style="margin-top:8px;"></div>
         <div class="tbl" style="margin-top:10px;"><table class="list" style="width:100%"><thead><tr><th>الموقع</th><th>اليوم</th><th>حاضر</th><th>غايب</th><th>بدلاء</th><th>اتعدّل من المشرف</th><th>أكّده</th><th>الحالة</th><th></th></tr></thead><tbody id="a-list"></tbody></table></div>
@@ -201,7 +202,7 @@ th{background:#1d2024;}
           <label class="f">لحد<input type="date" id="fp-to"></label>
           <button class="btn" id="fp-go"><i class="ti ti-file-spreadsheet"></i> تصدير</button>
         </div>
-        <div class="msg" id="fp-msg"></div>
+        <div class="msg" id="fp-msg" role="status" aria-live="polite"></div>
       </div>
     </section>
 
@@ -214,7 +215,7 @@ th{background:#1d2024;}
           <label class="f admin-only hidden">اسم العطلة<input type="text" id="h-name" placeholder="مثلاً عيد 6 أكتوبر"></label>
           <button class="btn admin-only hidden" id="h-add">إضافة</button>
         </div>
-        <div class="msg" id="h-msg"></div>
+        <div class="msg" id="h-msg" role="status" aria-live="polite"></div>
         <table class="list" style="margin-top:10px;min-width:320px;"><thead><tr><th>اليوم</th><th>العطلة</th><th></th></tr></thead><tbody id="h-list"></tbody></table>
       </div>
     </section>
