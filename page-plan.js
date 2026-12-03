@@ -1003,7 +1003,7 @@ const sharqiaBad = (w, type, site) => (leaveOnly(w.site) || leaveOnly(site)) && 
 let W_SITES = [...SUP_SITES, SHARQIA_SITE];
 // قوايم العمال (تعديلات / جداد / اتشالوا من الكشف): اللي ليه فروع بيقرا فروعه بس (الـ Rules بتطلب كده)
 const bySites = name => S.scoped ? query(collection(db, name), where("site", "in", W_SITES)) : collection(db, name);
-const WS = { base: [], ovr: {}, edit: null, pending: [] };
+const WS = { base: [], edit: null, pending: [] };
 const arNorm = s => String(s ?? "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 const typeLabel = t => ({ "اساسي": "أساسي" }[t] || t || "—");
 async function initWorkers() {
@@ -1013,10 +1013,6 @@ async function initWorkers() {
   const snaps = await Promise.all(W_SITES.map(s => getDoc(doc(db, "rosters_base", s)).catch(() => null)));
   WS.base = [];
   snaps.forEach((sn, i) => { if (sn?.exists()) (sn.data().workers || []).forEach(w => WS.base.push({ ...w, site: W_SITES[i] })); });
-  onSnapshot(bySites("roster_overrides"), snap => {
-    WS.ovr = {}; snap.forEach(d => WS.ovr[d.id] = d.data());
-    renderWorkers(); renderOverrides();
-  }, err => show($("w-msg"), "err", "مش قادر أقرا التعديلات: " + err.message));
   renderWorkers();
   Promise.all(W_SITES.map(wOrd)).then(() => { fillSecFilter(); renderWorkers(); });   // القسم من «ترتيب الكشف»
   onSnapshot(bySites("new_workers"), snap => {
@@ -1224,8 +1220,7 @@ function initBlacklist() {
 function renderRem() {
     const rows = WS.rem || [];
     $("w-rem").innerHTML = rows.length ? rows.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.code)}</td><td>${esc(x.site)}</td><td>${esc(x.reason)}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
-      <td class="muted">${esc(x.by_email || "")}</td><td>${WS.ovr[x.code]?.type === "مشي" ? `<span class="c-k">متسجل مشي</span>`
-        : chgRemoval(x) ? `<span class="muted">مستني الـ HR (${x.reason === "تغيير نوع" ? "تغيير نوع" : "نقل"})</span>`
+      <td class="muted">${esc(x.by_email || "")}</td><td>${chgRemoval(x) ? `<span class="muted">مستني الـ HR (${x.reason === "تغيير نوع" ? "تغيير نوع" : "نقل"})</span>`
         : newOf(x)?.status === "rejected" ? `<span class="c-k">اترفض واتشال</span>`
         : `<button class="btn sec small" data-left="${esc(x.code)}" data-rsite="${esc(x.site)}" data-rname="${esc(x.name)}">${!WS.base.some(w => w.code === x.code) && newOf(x) ? "ارفضه (اتضاف بالغلط)" : "سجّل إنه مشي"}</button>`}</td></tr>`).join("")
       : `<tr><td colspan="6" class="muted">مفيش.</td></tr>`;
@@ -1313,7 +1308,8 @@ $("w-rem")?.addEventListener("click", async e => {
     tell(n ? "اتسجل — السجل هيتحدّث خلال ثواني." : "طلب الخروج راح للـ HR يعتمده.");
   } catch (err) { tell("ماتسجلش: " + err.message); }
 });
-function current(w) { const o = WS.ovr[w.code]; return o ? { ...w, site: o.site || w.site, job: o.job || w.job, type: o.type || w.type, edited: true } : w; }
+// العامل زى ما هو في السجل (roster_overrides اتشال — الخطوة ٣، 3-12)
+function current(w) { return w; }
 // القسم بيتقرا من «ترتيب الكشف» (sheet_order) — للمواقع المتقسمة بس. «ناقص» = وظيفته متقسمة في موقعه ولسه مالوش قسم
 const NO_SEC = "__none__";
 const wSecCell = w => { const o = W_ORD[w.site]; return { sec: wSecOf(o, w), need: secsForJob(o, w.job).length > 0 }; };
@@ -1342,23 +1338,6 @@ function renderWorkers() {
     <td>${c.sec ? esc(c.sec) : c.need ? `<span class="amd" style="color:#a32d2d;margin:0;">من غير قسم</span>` : ""}</td>
     <td><button class="btn sec small" data-w="${esc(w.code)}">تعديل</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">مفيش نتايج.</td></tr>`;
 }
-function renderOverrides() {
-  const byCode = Object.fromEntries(WS.base.map(w => [w.code, w]));
-  const rows = Object.entries(WS.ovr).sort((a, b) => (b[1].at?.seconds || 0) - (a[1].at?.seconds || 0));
-  $("w-ovr").innerHTML = rows.length ? rows.map(([code, o]) => {
-    const b = byCode[code] || {};
-    const ch = [];
-    if (o.type === "مشي") ch.push("مشي");
-    else {
-      if (o.type && o.type !== b.type) ch.push(`${typeLabel(b.type)} ← ${typeLabel(o.type)}`);
-      if (o.job && o.job !== b.job) ch.push(`الوظيفة: ${o.job}`);
-      if (o.site && o.site !== b.site) ch.push(`${b.site || "—"} ← ${o.site}`);
-    }
-    return `<tr><td>${esc(o.name || b.name || "")}</td><td>${esc(code)}</td><td>${esc(ch.join("، ") || "بدون فرق عن السجل")}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ""}</td>
-      <td style="direction:ltr;text-align:right">${esc(dTxt(o.from || ""))}</td><td class="muted">${esc(o.by_email || "")}</td>
-      <td class="muted" style="font-size:12px;">مستني الـ HR</td></tr>`;
-  }).join("") : `<tr><td colspan="6" class="muted">مفيش تعديلات.</td></tr>`;
-}
 // تصدير القايمة اللي ظاهرة (بالبحث والموقع والقسم المختارين) — كل العمال مش أول 100 بس
 $("w-export")?.addEventListener("click", () => {
   const site = $("w-site").value;
@@ -1383,7 +1362,7 @@ $("w-list")?.addEventListener("click", e => {
   WS.edit = WS.base.find(x => x.code === code);
   $("w-title").textContent = `${w.name} — ${w.code}`;
   $("w-site2").value = w.site; wFormSite(w.type, w.job || "");
-  $("w-note").value = WS.ovr[code]?.note || "";
+  $("w-note").value = "";
   $("w-from").value = today();
   $("w-reason-wrap").classList.toggle("hidden", $("w-type").value !== "مشي");
   hide($("w-msg")); $("w-form").classList.remove("hidden"); $("w-form").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1415,11 +1394,6 @@ $("w-site2")?.addEventListener("change", () => wFormSite($("w-type").value, $("w
 $("w-job")?.addEventListener("change", wFillSec);
 $("w-cancel")?.addEventListener("click", () => $("w-form").classList.add("hidden"));
 $("w-type")?.addEventListener("change", () => { $("w-reason-wrap").classList.toggle("hidden", $("w-type").value !== "مشي"); wFillSec(); });
-function ovrDoc(w, type, job, site, from, note) {
-  const u = auth.currentUser;
-  return { code: w.code, name: w.name || "", nid: w.nid || "", site: type === "مشي" ? (w.site || "") : site, job: job || w.job || "", type,
-    from: from || today(), note: note || "", by: u.uid, by_email: actorEmail(u), at: serverTimestamp() };
-}
 $("w-save")?.addEventListener("click", async () => {
   const w = WS.edit; if (!w) return;
   const type = $("w-type").value, job = $("w-job").value.trim(), site = $("w-site2").value;
@@ -1457,11 +1431,6 @@ $("w-save")?.addEventListener("click", async () => {
     setTimeout(() => $("w-form").classList.add("hidden"), 1500);
   } catch (err) { show($("w-msg"), "err", "ماتحفظش: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده." : err.message)); }
   $("w-save").disabled = false;
-});
-$("w-ovr")?.addEventListener("click", async e => {
-  const code = e.target.dataset.undo; if (!code) return;
-  if (!await ask("تلغي التعديل ده؟ العامل هيرجع زي ما هو في السجل.", { ok: "الغي التعديل", danger: true })) return;
-  try { await deleteDoc(doc(db, "roster_overrides", code)); } catch (err) { tell("مااتلغاش: " + err.message); }
 });
 // ===== إضافة كابتن سويفل (الأدمن بس) =====
 // سويفل مالهاش مشرف يضيف من الكشف: الأدمن بيبعت طلب إضافة والـ HR يعتمده، والسيرفر (record_events.py) بيطلّع الكود
