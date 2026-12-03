@@ -7,6 +7,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebas
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
+import { ATT_SITES, SUP_SITES, TIME_SITES, REST_SUB_SITES, sitesOf, sitesStale, applySites, sitesTried } from './sites.js?v=20261203a';
 export { Timestamp, addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 export { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 
@@ -51,15 +52,26 @@ export const db = FB.db;
 export const auth = FB.auth;
 
 // ===== المواقع =====
-// مواقع بوابة الحضور (كشوف مصورة) — لازم تفضل نفس القايمة اللي في firestore.rules (attSites) و worker.py (ATT_SITES)
-export const ATT_SITES = ["فرع العامرية", "فرع العجمى", "مصنع العامرية", "دمنهور", "كفر الدوار", "المنصورة", "فرع طنطا", "طنطا مصنع"];
-// المواقع اللي حضورها بيترفع إكسيل (upload.html) — للمكتب بس حالياً
-// مواقع ليها حسابات مشرفين منفصلة = مواقع الحضور + مواقع شيبسي والإمداد دي (حضورها إكسيل، والمشرف ليه الطلبات والبطايق والكشف بس)
-// لازم تفضل نفس القايمة اللي في firestore.rules (supSites) و worker.py (SUP_SITES)
-export const XL_SUP_SITES = ["قطامية", "ابوصير", "العامرية امداد", "اكتوبر امداد", "مدينة نصر امداد", "طنطا امداد"];
-export const SUP_SITES = [...ATT_SITES, ...XL_SUP_SITES];
-export const XL_SITES = ["قطامية", "ابوصير", "العامرية امداد", "اكتوبر امداد", "مدينة نصر امداد", "طنطا امداد", "الشرقية للدخان"];
+// القوايم كلها في sites.js (مصدرها مستند config/sites — الخطوة 4أ). هنا بس بنعيد تصديرها زي ما كانت،
+// وبعد الدخول بنقرا المستند (مرة كل 6 ساعات بالكتير) والقوايم بتتحدّث في مكانها.
+// ATT_SITES = كشوف مصورة · XL_SUP_SITES = شيبسي والإمداد · SUP_SITES = الاتنين · XL_SITES = كل الإكسيل ومعاها الشرقية
+// لازم تفضل زي firestore.rules (attSites / supSites / sharedSites) و site_config.py على السيرفر.
+export { ATT_SITES, XL_SUP_SITES, SUP_SITES, XL_SITES, TIME_SITES, REST_SUB_SITES, SHARED_SITES, sitesOf } from './sites.js?v=20261203a';
 // المديرين الإقليميين: مش مكتوبين هنا (الريبو Public) — علامة regional على الحساب (لوحة الحسابات)، والقواعد بتقراها (isRegional)، وconfig/regionals بيتكتب منها
+
+// قايمة المواقع من config/sites بعد الدخول — قراية واحدة كل 6 ساعات بالكتير (النسخة بتتحفظ في المتصفح).
+// أي مشكلة (النت، المستند مش موجود أو مش سليم): الصفحة بتكمل بالقايمة اللي معاها، ومانحاولش تاني غير بعد 6 ساعات.
+if (FIRST_COPY) onAuthStateChanged(auth, async user => {
+  if (!user || !sitesStale()) return;
+  try {
+    const s = await getDoc(doc(db, "config", "sites"));
+    const r = s.exists() ? applySites(s.data().list) : "missing";
+    if (r === "invalid" || r === "missing") {
+      sitesTried();
+      try { window.Sentry?.captureMessage?.("config/sites " + r + " — الصفحات شغالة بالقايمة المكتوبة", "warning"); } catch (e) {}
+    }
+  } catch (e) { sitesTried(); console.warn("sites:", e?.code || e); }
+});
 
 // ===== أزرار التنقل بين الصفحات =====
 // كل صفحة فيها <nav id="pnav"></nav> بس، والأزرار بتترسم هنا حسب دور الحساب.
@@ -379,10 +391,10 @@ export function planBySite(base, date) {
 // ===== ساعات الحضور والانصراف (مصنع العامرية وفرع العجمى وطنطا مصنع) =====
 // المشرف بيكتب الوقت بإيده من غير صبح/مسا: البوابة بتخمّن من بدايات الورديات المعروفة (جدول Code&time PCE)
 // والمشرف بيصحح. الحساب بالدقيقة من غير تقريب.
-export const TIME_SITES = ["مصنع العامرية", "فرع العجمى", "طنطا مصنع"];
+// TIME_SITES: من sites.js (فوق)
 // المواقع اللي فيها بدلاء راحات (قرار محمود 18/11: التلاتة دول بس). باقى المواقع «بديل راحات» مايظهرش
 // في إضافة العامل (صفحة الحضور) ولا في اختيار النوع عند الـ HR — أساسي أو يومية بس.
-export const REST_SUB_SITES = ["مصنع العامرية", "فرع العجمى", "طنطا مصنع"];
+// REST_SUB_SITES: من sites.js (فوق)
 export const hasRestSubs = site => REST_SUB_SITES.includes(String(site || "").trim());
 // والعكس (قرار محمود 19/11): «يومية» مقفولة في التلات مواقع دول — أساسي أو بديل راحات بس. باقى المواقع أساسي أو يومية.
 export const typeOk = (site, type) => type !== (hasRestSubs(site) ? "يومية" : "بديل راحات");
@@ -411,13 +423,12 @@ export const JOBS = {
     "سائق نقل مبيعات", "سائق ملاكى", "سائق نقل ثقيل", "خدمات معاونة", "مشرف ادارى", "فنى صيانة سيارات"],
   swvl: ["كابتن سائق سويفل"],
 };
-const CHIPSY_JOB_SITES = ["قطامية", "ابوصير"];
 // الشركة من الموقع (أو الفرع/الشركة لطلبات الإكسيل وشيت الشرقية)
 // الموقع الأول، ولو مش معروف من الموقع: الشركة
 function groupOfText(t) {
   if (/سويفل|swvl|swivel/i.test(t)) return "swvl";
   if (/شرقي|sharqia/i.test(t)) return "sharqia";
-  if (/شيبس|chipsy|cfi/i.test(t) || CHIPSY_JOB_SITES.some(s => t.includes(s))) return "chipsy";
+  if (/شيبس|chipsy|cfi/i.test(t) || sitesOf("chipsy").some(s => t.includes(s))) return "chipsy";
   if (/امداد|emdad/i.test(t)) return "emdad";
   if (/pepsi|بيبس/i.test(t)) return "pepsi";
   return "";

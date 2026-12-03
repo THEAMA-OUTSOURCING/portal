@@ -1,6 +1,7 @@
 // page-hr.js — سكريبت صفحة hr.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
+import { sitesOf } from './sites.js?v=20261203a';   // مواقع شيبسي (config/sites)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
 const TY = { sick: "مرضي", leave: "إجازة", resign: "استقالة" };
@@ -55,12 +56,11 @@ const cls = v => String(v ?? "").replace(/[^a-z_-]/gi, "");
 const KINDS = { annual: "ج إجازة", casual: "ج إجازة", unpaid: "خ بدون أجر" };
 // ===== العميل: الشرقية بتخلص من HR تيما، وبيبسي والإمداد وشيبسي بيستنوا رد العميل =====
 const anorm = s => String(s ?? "").replace(/[أإآ]/g, "ا").replace(/\s+/g, " ").trim();
-const CHIPSY_SITES = ["قطامية", "ابوصير"];
 const GROUP_AR = { pepsi: "بيبسي والإمداد", chipsy: "شيبسي", sharqia: "الشرقية" };
 function groupOf(e) {
   const t = anorm([e.company, e.loc, e.site].join(" "));
   if (e.source === "sharqia_drive" || /شرقي/.test(t)) return "sharqia";
-  if (/شيبس|chipsy|cfi/i.test(t) || CHIPSY_SITES.some(s => t.includes(s))) return "chipsy";
+  if (/شيبس|chipsy|cfi/i.test(t) || sitesOf("chipsy").some(s => t.includes(s))) return "chipsy";
   return "pepsi";
 }
 // رد العميل للمرضي بس (بيبسي والإمداد / شيبسي). الإجازة والاستقالة بيتم اعتمادهم من HR تيما على طول

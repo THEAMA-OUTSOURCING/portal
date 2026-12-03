@@ -2,6 +2,8 @@
 // كل parser بيرجّع { company, days: { "<site>__<yyyy-mm-dd>": { site, date, entries: { code: {...} } } }, issues: [...] }
 // الحالة s: P حاضر، A غايب، L إجازة/مرضي/راحة/توقف (مش حاضر ومش غايب). c = الرمز زي ما هو في الشيت.
 
+import { sitesOf } from './sites.js?v=20261203a';
+
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 const dmy = d => "\u2066" + pad(d.getDate()) + "-" + pad(d.getMonth() + 1) + "-" + d.getFullYear() + "\u2069";   // و6: للعرض بس (20-11-2026)
@@ -16,10 +18,11 @@ const asDate = v => {
 };
 const WEEKDAY = /^(ال)?(سبت|احد|أحد|اثنين|إثنين|ثلاثاء|اربعاء|أربعاء|خميس|جمعه|جمعة|عطله|عطلة)$/;
 
+// مواقع كل شركة من sites.js (config/sites) — getters علشان لو القايمة اتحدّثت بعد التحميل
 export const SITES = {
-  chipsy: ["قطامية", "ابوصير"],
-  emdad: ["العامرية امداد", "اكتوبر امداد", "مدينة نصر امداد", "طنطا امداد"],
-  sharqia: ["الشرقية للدخان"],
+  get chipsy() { return sitesOf("chipsy"); },
+  get emdad() { return sitesOf("emdad"); },
+  get sharqia() { return sitesOf("sharqia"); },
 };
 // مخطط شيبسي ثابت (HC CFI) — بيتغير نادراً، ولو اتغير يتعدل هنا
 // سطور المخطط في رفع الإكسيل: قطامية مساعد البيع تجزئة/جملة (من الوظيفة)، وأبو صير مدخل البيانات بيع/مخازن
