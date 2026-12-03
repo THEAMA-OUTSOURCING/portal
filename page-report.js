@@ -1,7 +1,7 @@
 // page-report.js — سكريبت صفحة report.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { printOrder } from './sheet.js?v=20261203a';
-import { sitesOf } from './sites.js?v=20261203a';
+import { sitesOf, sitePeriod, groupsOf } from './sites.js?v=20261203b';
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 import { jobLabel } from './xl-attendance.js?v=20261130a';
 
@@ -59,8 +59,9 @@ onAuthStateChanged(auth, async user => {
   if (S.view) { $("tab-approve").textContent = "حالة الاعتماد"; }
   // الشرقية بتظهر في الاختيار اتنين: الشرقية 1 (16→15) والشرقية 2 (الشهر الميلادي)
   $("a-site").innerHTML = `<option value="*">كل المواقع</option>` + S.sites.map(s => `<option>${esc(s)}</option>`).join("");
-  $("r-site").innerHTML = (S.office ? `<option value="*">كل المواقع</option>` : "") + S.sites.flatMap(s => s === SHARQIA ? Object.keys(SH_G) : [s]).map(s => `<option>${esc(s)}</option>`).join("");
+  $("r-site").innerHTML = (S.office ? `<option value="*">كل المواقع</option>` : "") + S.sites.flatMap(s => s === SHARQIA ? Object.keys(shG()) : [s]).map(s => `<option>${esc(s)}</option>`).join("");
   const now = new Date(), m = ymd(now).slice(0, 7);
+  autoPeriod();   // فترة أول موقع في القايمة (لو مش «كل المواقع»)
   $("r-month").value = m;   // الشهر الحالي لحد ما الشهر يخلص (27 أكتوبر = أكتوبر)
   $("h-month").value = m;
   $("a-to").value = ymd(now); $("a-from").value = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 14));
@@ -222,8 +223,9 @@ function period() {
 // والمرضي اللي مستني رد العميل (بيبسي والإمداد / شيبسي) بيظهر «م؟» — مش غياب ومش معتمد
 const SHARQIA = "الشرقية للدخان";
 // ===== الشرقية 1 / الشرقية 2: التقسيم من السجل الموحد — السيرفر بيكتبه في sharqia_map/groups (3-12) =====
-const SH_G = { "الشرقية 1": "16", "الشرقية 2": "cal" };   // الاسم ← فترته الافتراضية
-const realSite = s => SH_G[s] ? SHARQIA : s;
+// مجموعات الشرقية وفتراتها من config/sites (sites.js): { "الشرقية 1": "16", "الشرقية 2": "cal" }
+const shG = () => groupsOf(SHARQIA);
+const realSite = s => s in shG() ? SHARQIA : s;
 async function shGroups() {
   try { const m = await getDoc(doc(db, "sharqia_map", "groups")); return m.exists() ? new Set(m.data().nids1 || []) : null; } catch (e) { return null; }
 }
@@ -231,11 +233,13 @@ async function shGroups() {
 async function splitSharqia(list, sel, siteOf = r => r.site, setSite = (r, v) => r.site = v) {
   if (!list.some(r => siteOf(r) === SHARQIA)) return { list };
   const g1 = await shGroups();
-  if (!g1) return SH_G[sel] ? { err: "تقسيم الشرقية 1 / 2 لسه ماوصلش من السجل — جرّب تانى بعد شوية، ولو فضل كده كلّم الإدارة." } : { list };
+  if (!g1) return sel in shG() ? { err: "تقسيم الشرقية 1 / 2 لسه ماوصلش من السجل — جرّب تانى بعد شوية، ولو فضل كده كلّم الإدارة." } : { list };
   list.forEach(r => { if (siteOf(r) === SHARQIA) setSite(r, g1.has(String(r.nid || "")) ? "الشرقية 1" : "الشرقية 2"); });
-  return { list: SH_G[sel] ? list.filter(r => siteOf(r) === sel) : list };
+  return { list: sel in shG() ? list.filter(r => siteOf(r) === sel) : list };
 }
-$("r-site").addEventListener("change", () => { const m = SH_G[$("r-site").value]; if (m) $("r-mode").value = m; $("r-mode").dispatchEvent(new Event("change")); });
+// فترة القبض بتتحط لوحدها حسب الموقع أو المجموعة (config/sites — period)، والمستخدم يقدر يغيرها. «كل المواقع» مالهاش فترة واحدة: مابتتغيرش
+function autoPeriod() { const m = sitePeriod($("r-site").value); if (m) $("r-mode").value = m; $("r-mode").dispatchEvent(new Event("change")); }
+$("r-site").addEventListener("change", autoPeriod);
 // حالات HR بحالة معيّنة — HR/المحاسب اللي ليه فروع بيقرا حالات فروعه بس (الـ Rules بتطلب كده)
 // والمشرف: الطلبات اللي اتبعتت من صفحة الحضور لمواقعه بس (ده اللي الـ Rules بتسمحله يقراه)
 const evQuery = st => S.scoped

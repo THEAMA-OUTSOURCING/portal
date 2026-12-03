@@ -2,7 +2,7 @@
 // كل parser بيرجّع { company, days: { "<site>__<yyyy-mm-dd>": { site, date, entries: { code: {...} } } }, issues: [...] }
 // الحالة s: P حاضر، A غايب، L إجازة/مرضي/راحة/توقف (مش حاضر ومش غايب). c = الرمز زي ما هو في الشيت.
 
-import { sitesOf } from './sites.js?v=20261203a';
+import { sitesOf } from './sites.js?v=20261203b';
 
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());

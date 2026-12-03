@@ -7,7 +7,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebas
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js';
-import { ATT_SITES, SUP_SITES, TIME_SITES, REST_SUB_SITES, sitesOf, sitesStale, applySites, sitesTried } from './sites.js?v=20261203a';
+import { ATT_SITES, SUP_SITES, TIME_SITES, REST_SUB_SITES, sitesOf, sitesStale, applySites, sitesTried } from './sites.js?v=20261203b';
 export { Timestamp, addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 export { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 
@@ -56,7 +56,7 @@ export const auth = FB.auth;
 // وبعد الدخول بنقرا المستند (مرة كل 6 ساعات بالكتير) والقوايم بتتحدّث في مكانها.
 // ATT_SITES = كشوف مصورة · XL_SUP_SITES = شيبسي والإمداد · SUP_SITES = الاتنين · XL_SITES = كل الإكسيل ومعاها الشرقية
 // لازم تفضل زي firestore.rules (attSites / supSites / sharedSites) و site_config.py على السيرفر.
-export { ATT_SITES, XL_SUP_SITES, SUP_SITES, XL_SITES, TIME_SITES, REST_SUB_SITES, SHARED_SITES, sitesOf } from './sites.js?v=20261203a';
+export { ATT_SITES, XL_SUP_SITES, SUP_SITES, XL_SITES, TIME_SITES, REST_SUB_SITES, SHARED_SITES, sitesOf } from './sites.js?v=20261203b';
 // المديرين الإقليميين: مش مكتوبين هنا (الريبو Public) — علامة regional على الحساب (لوحة الحسابات)، والقواعد بتقراها (isRegional)، وconfig/regionals بيتكتب منها
 
 // قايمة المواقع من config/sites بعد الدخول — قراية واحدة كل 6 ساعات بالكتير (النسخة بتتحفظ في المتصفح).
@@ -65,7 +65,7 @@ if (FIRST_COPY) onAuthStateChanged(auth, async user => {
   if (!user || !sitesStale()) return;
   try {
     const s = await getDoc(doc(db, "config", "sites"));
-    const r = s.exists() ? applySites(s.data().list) : "missing";
+    const r = s.exists() ? applySites(s.data().list, s.data().v) : "missing";
     if (r === "invalid" || r === "missing") {
       sitesTried();
       try { window.Sentry?.captureMessage?.("config/sites " + r + " — الصفحات شغالة بالقايمة المكتوبة", "warning"); } catch (e) {}
