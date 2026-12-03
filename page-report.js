@@ -219,7 +219,7 @@ function period() {
 // ===== الحالات المعتمدة من الـ HR (إجازة / مرضي / استقالة): الشرقية من Drive، وطلبات المشرفين، وإكسيل الـ HR =====
 // والمرضي اللي مستني رد العميل (بيبسي والإمداد / شيبسي) بيظهر «م؟» — مش غياب ومش معتمد
 const SHARQIA = "الشرقية للدخان";
-// ===== الشرقية 1 / الشرقية 2: التقسيم من تابة «الشرقية 1» في آخر شيت مرتبات (sharqia_map/groups) =====
+// ===== الشرقية 1 / الشرقية 2: التقسيم من السجل الموحد — السيرفر بيكتبه في sharqia_map/groups (3-12) =====
 const SH_G = { "الشرقية 1": "16", "الشرقية 2": "cal" };   // الاسم ← فترته الافتراضية
 const realSite = s => SH_G[s] ? SHARQIA : s;
 async function shGroups() {
@@ -229,7 +229,7 @@ async function shGroups() {
 async function splitSharqia(list, sel, siteOf = r => r.site, setSite = (r, v) => r.site = v) {
   if (!list.some(r => siteOf(r) === SHARQIA)) return { list };
   const g1 = await shGroups();
-  if (!g1) return SH_G[sel] ? { err: "تقسيم الشرقية 1 / 2 لسه مااتسجلش — ارفع شيت المرتبات (فيه تابة «الشرقية 1») الأول." } : { list };
+  if (!g1) return SH_G[sel] ? { err: "تقسيم الشرقية 1 / 2 لسه ماوصلش من السجل — جرّب تانى بعد شوية، ولو فضل كده كلّم الإدارة." } : { list };
   list.forEach(r => { if (siteOf(r) === SHARQIA) setSite(r, g1.has(String(r.nid || "")) ? "الشرقية 1" : "الشرقية 2"); });
   return { list: SH_G[sel] ? list.filter(r => siteOf(r) === sel) : list };
 }
