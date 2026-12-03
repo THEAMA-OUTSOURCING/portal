@@ -9,12 +9,15 @@
 //   time = الكشف فيه ساعات · rest_sub = فيه بدلاء راحات (ومفهوش يومية) · shared = الحساب المشترك (الشرقية للدخان)
 //   period = فترة القبض: "21" (من 21 لـ 20) · "26" · "16" · "cal" (الشهر الميلادي) — صفحة التقارير بتحطها لوحدها لما الموقع يتختار
 //   group_periods = لموقع متقسم مجموعات (الشرقية 1 / الشرقية 2): فترة كل مجموعة
-// v = نسخة شكل المستند. v1 (3-12 الصبح) مكانش فيه period — الصفات الجديدة بتتاخد من القايمة المكتوبة بالاسم.
+//   fixed_plan = مخطط ثابت (شيبسي — HC CFI) للموقع اللي مالوش شيت احتياج: [{ line, job, n }]
+//     line = سطر المخطط في رفع الإكسيل (ممكن فيه قسم: «مدخل بيانات / مخازن»)، job = وظيفة الكشف، n = العدد
+// v = نسخة شكل المستند. كل صفة جديدة ليها نسخة (SINCE)، والمستند الأقدم منها بياخدها من القايمة المكتوبة بالاسم.
 
 const COMPANIES = ["pepsi", "chipsy", "emdad", "sharqia", "swvl"];
 const P = "photo", X = "excel";
 const PERIODS = ["21", "26", "16", "cal"];
-export const SITES_V = 2;
+export const SITES_V = 3;
+const SINCE = { period: 2, group_periods: 2, fixed_plan: 3 };
 // الترتيب مهم: نفس ترتيب القوايم القديمة
 const FALLBACK = [
   { name: "فرع العامرية", company: "pepsi", attendance: P, period: "21" },
@@ -25,8 +28,12 @@ const FALLBACK = [
   { name: "المنصورة", company: "pepsi", attendance: P, period: "21" },
   { name: "فرع طنطا", company: "pepsi", attendance: P, period: "21" },
   { name: "طنطا مصنع", company: "pepsi", attendance: P, time: true, rest_sub: true, period: "21" },
-  { name: "قطامية", company: "chipsy", attendance: X, period: "21" },
-  { name: "ابوصير", company: "chipsy", attendance: X, period: "21" },
+  { name: "قطامية", company: "chipsy", attendance: X, period: "21", fixed_plan: [
+    { line: "مساعد بيع / تجزئة", job: "مساعد بيع", n: 28 }, { line: "مساعد بيع / جملة", job: "مساعد بيع بالجملة", n: 10 },
+    { line: "مدخل بيانات", job: "مدخل بيانات", n: 3 }] },
+  { name: "ابوصير", company: "chipsy", attendance: X, period: "21", fixed_plan: [
+    { line: "مساعد بيع", job: "مساعد بيع", n: 25 }, { line: "عامل", job: "عامل", n: 2 },
+    { line: "مدخل بيانات / بيع", job: "مدخل بيانات", n: 1 }, { line: "مدخل بيانات / مخازن", job: "مدخل بيانات", n: 2 }] },
   { name: "العامرية امداد", company: "emdad", attendance: X, period: "26" },
   { name: "اكتوبر امداد", company: "emdad", attendance: X, period: "26" },
   { name: "مدينة نصر امداد", company: "emdad", attendance: X, period: "26" },
@@ -48,13 +55,29 @@ const PERIOD_OF = {}, GROUPS_OF = {};
 export const sitePeriod = name => PERIOD_OF[clean(name)] || "";
 // مجموعات موقع وفتراتها ({ "الشرقية 1": "16", ... }) — نسخة جديدة كل مرة، {} لو مش متقسم
 export const groupsOf = site => ({ ...(GROUPS_OF[clean(site)] || {}) });
+// المخطط الثابت (بيتملي في مكانه): بسطور رفع الإكسيل { موقع: { "مساعد بيع / تجزئة": 28, ... } }،
+// وبوظايف الكشف { موقع: { "مساعد بيع": 28, "مساعد بيع بالجملة": 10, ... } } — المواقع اللي ليها fixed_plan بس
+export const FIXED_PLAN_LINES = {}, FIXED_PLAN_JOBS = {};
 // مواقع شركة (pepsi / chipsy / emdad / sharqia) بالترتيب — نسخة جديدة كل مرة
 export const sitesOf = co => [...(BY_COMPANY[co] || [])];
 
 const clean = s => String(s ?? "").replace(/\s+/g, " ").trim();
 // فترة سليمة؟ (فاضية = مالوش فترة)
 const okPeriod = p => p === "" || PERIODS.includes(p);
-// القايمة بشكل ثابت، أو null لو مش سليمة. v < 2: period و group_periods من القايمة المكتوبة بالاسم
+// المخطط الثابت بشكل ثابت، أو null لو مش سليم
+function normPlan(fp) {
+  if (fp == null) return [];
+  if (!Array.isArray(fp) || fp.length > 50) return null;
+  const out = [], lines = new Set();
+  for (const r of fp) {
+    if (!r || typeof r !== "object") return null;
+    const line = clean(r.line), job = clean(r.job) || line, n = typeof r.n === "number" ? r.n : NaN;
+    if (!line || line.length > 80 || job.length > 80 || lines.has(line) || !Number.isInteger(n) || n < 0 || n > 10000) return null;
+    lines.add(line); out.push({ line, job, n });
+  }
+  return out;
+}
+// القايمة بشكل ثابت، أو null لو مش سليمة. الصفات الأحدث من نسخة المستند (SINCE) بتتاخد من القايمة المكتوبة بالاسم
 export function normalizeSites(list, v = SITES_V) {
   if (!Array.isArray(list) || list.length < 1 || list.length > 100) return null;
   const out = [], seen = new Set();
@@ -64,17 +87,20 @@ export function normalizeSites(list, v = SITES_V) {
     if (!name || name.length > 60 || seen.has(name)) return null;
     if (!COMPANIES.includes(s.company) || (s.attendance !== P && s.attendance !== X)) return null;
     seen.add(name);
-    const fb = Number(v) >= 2 ? {} : (FALLBACK.find(f => f.name === name) || {});
-    const period = "period" in s ? String(s.period ?? "") : (fb.period || "");
+    const fbRow = FALLBACK.find(f => f.name === name) || {};
+    const pick = k => k in s ? s[k] : (Number(v) >= SINCE[k] ? undefined : fbRow[k]);
+    const period = String(pick("period") ?? "");
     if (!okPeriod(period)) return null;
-    const gpIn = "group_periods" in s ? s.group_periods : fb.group_periods;
+    const gpIn = pick("group_periods");
     const gp = {};
     if (gpIn != null) {
       if (typeof gpIn !== "object" || Array.isArray(gpIn)) return null;
       // ترتيب ثابت بالاسم (Firestore مابيحفظش ترتيب الـ map)
       for (const [g, p] of Object.entries(gpIn).sort((a, b) => clean(a[0]) < clean(b[0]) ? -1 : clean(a[0]) > clean(b[0]) ? 1 : 0)) { const gn = clean(g); if (!gn || !okPeriod(String(p ?? ""))) return null; gp[gn] = String(p ?? ""); }
     }
-    out.push({ name, company: s.company, attendance: s.attendance, time: s.time === true, rest_sub: s.rest_sub === true, shared: s.shared === true, period, group_periods: gp });
+    const fixed_plan = normPlan(pick("fixed_plan"));
+    if (!fixed_plan) return null;
+    out.push({ name, company: s.company, attendance: s.attendance, time: s.time === true, rest_sub: s.rest_sub === true, shared: s.shared === true, period, group_periods: gp, fixed_plan });
   }
   if (!out.some(s => s.attendance === P && !s.shared)) return null;   // من غير ولا موقع كشوف مصورة = أكيد غلطة
   return out;
@@ -90,6 +116,9 @@ export function deriveSites(list) {
     XL_SITES: names(s => s.attendance === X), SHARED_SITES: names(s => s.shared),
     TIME_SITES: names(s => s.time), REST_SUB_SITES: names(s => s.rest_sub), BY_COMPANY: byCo,
     PERIOD_OF: Object.assign({}, ...list.map(s => ({ [s.name]: s.period })), ...list.map(s => s.group_periods)),
+    FIXED_PLAN_LINES: Object.fromEntries(list.filter(s => s.fixed_plan.length).map(s => [s.name, Object.fromEntries(s.fixed_plan.map(r => [r.line, r.n]))])),
+    FIXED_PLAN_JOBS: Object.fromEntries(list.filter(s => s.fixed_plan.length).map(s => [s.name,
+      s.fixed_plan.reduce((o, r) => (o[r.job] = (o[r.job] || 0) + r.n, o), {})])),
     GROUPS_OF: Object.fromEntries(list.filter(s => Object.keys(s.group_periods).length).map(s => [s.name, { ...s.group_periods }])),
   };
 }
@@ -103,12 +132,12 @@ function fill(list) {
   put(TIME_SITES, d.TIME_SITES); put(REST_SUB_SITES, d.REST_SUB_SITES);
   Object.keys(BY_COMPANY).forEach(k => delete BY_COMPANY[k]);
   Object.assign(BY_COMPANY, d.BY_COMPANY);
-  [[PERIOD_OF, d.PERIOD_OF], [GROUPS_OF, d.GROUPS_OF]].forEach(([o, n]) => { Object.keys(o).forEach(k => delete o[k]); Object.assign(o, n); });
+  [[PERIOD_OF, d.PERIOD_OF], [GROUPS_OF, d.GROUPS_OF], [FIXED_PLAN_LINES, d.FIXED_PLAN_LINES], [FIXED_PLAN_JOBS, d.FIXED_PLAN_JOBS]].forEach(([o, n]) => { Object.keys(o).forEach(k => delete o[k]); Object.assign(o, n); });
   CURRENT = JSON.stringify(list);
 }
 
 // النسخة المحفوظة في المتصفح (localStorage ممكن يبقى مقفول أو فاضي — try/catch)
-const KEY = "theama_sites_v2", MAX_AGE = 6 * 3600e3;
+const KEY = "theama_sites_v3", MAX_AGE = 6 * 3600e3;
 function cached() {
   try { const c = JSON.parse(localStorage.getItem(KEY) || "null"); const l = c && normalizeSites(c.list); return l ? { list: l, at: Number(c.at) || 0 } : null; }
   catch (e) { return null; }
