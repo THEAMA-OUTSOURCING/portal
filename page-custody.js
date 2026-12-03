@@ -45,7 +45,7 @@ const SIZES = { shoe: ["40", "41", "42", "43", "44", "45", "46", "47"], tshirt: 
 const UNSIZED = "مش معروف";
 const STORE = "المخزن العام";   // الأدمن بس — مش فرع، ومالوش كشف ولا دورة   // مخزون اتسجل من غير مقاس (اتشرى قبل ما نعرف المقاسات)
 
-const S = { user: null, admin: false, canEdit: false, sites: [], site: "", cycle: null, roster: [], docs: {}, stock: [], removals: {}, plan: {},
+const S = { user: null, admin: false, canEdit: false, sites: [], site: "", cycle: null, roster: [], docs: {}, stock: [], removals: {}, leavers: {}, plan: {},
             filter: "all", q: "", busy: new Set(), unsubs: [], store: [] };
 
 // ===== الدخول =====
@@ -94,7 +94,7 @@ function openSite() {
   stopWatch();
   document.body.classList.toggle("store", $("site").value === STORE);
   if ($("site").value === STORE) return openStore();
-  S.site = $("site").value; S.cycle = null; S.roster = []; S.docs = {}; S.stock = []; S.removals = {}; S.plan = {};
+  S.site = $("site").value; S.cycle = null; S.roster = []; S.docs = {}; S.stock = []; S.removals = {}; S.leavers = {}; S.plan = {};
   const site = S.site; planOf(site).then(p => { if (S.site === site) { S.plan = p; render(); } });
   hide($("w-msg")); hide($("cy-msg"));
   $("cy-start").value = ""; S.cyAuto = "";   // الشهر المقترح للدورة يتحسب لكل فرع من جديد (مايفضلش من الفرع اللي قبله)
@@ -111,6 +111,10 @@ function openSite() {
   // تاريخ الشيل من الكشف (للي خرجوا) — الشرقية مالهاش، بيتكتب «مش في الكشف»
   if (S.site !== SHARQIA) S.unsubs.push(onSnapshot(query(collection(db, "sheet_removals"), where("site", "==", S.site)), snap => {
     S.removals = {}; snap.forEach(d => { const r = d.data(); S.removals[r.code] = r; }); render();
+  }, () => {}));
+  // «اللى خرجوا» من السجل (السيرفر بيكتبه — تاريخ الخروج وسببه الحقيقى بعد اعتماد الـ HR). المشرف مابيقراهوش (بيشوف الشيل من الكشف بس)
+  if (S.reports) S.unsubs.push(onSnapshot(doc(db, "site_leavers", S.site), snap => {
+    S.leavers = snap.exists() ? (snap.data().leavers || {}) : {}; render();
   }, () => {}));
 }
 
@@ -237,8 +241,8 @@ function render() {
   const gone = cy ? Object.values(S.docs).filter(d => !inRoster.has(String(d.nid)) && IT.some(i => hasItem(d.nid, i.id))) : [];
   $("left-card").classList.toggle("hidden", !gone.length);
   $("left").innerHTML = gone.map(d => {
-    const rem = S.removals[d.code];
-    const when = rem ? `اتشال ${rem.at?.toDate ? ymd(rem.at.toDate()) : ""} (${esc(rem.reason || "")})` : "مش في الكشف";
+    const rem = S.removals[d.code], lv = S.leavers[d.nid];
+    const when = lv ? `${esc(lv.reason)} ${esc(lv.date || "")}` : rem ? `اتشال ${rem.at?.toDate ? ymd(rem.at.toDate()) : ""} (${esc(rem.reason || "")} — مستني الـ HR)` : "مش في الكشف";
     const items = IT.filter(i => hasItem(d.nid, i.id));
     const iss = items.map(i => `${i.ar} ${esc(d.issues[key(i.id)].at || "")}`).join(" · ");
     return `<div class="w"><div class="n"><b>${esc(d.name)}</b><small>${when}<br>استلم: ${iss}</small></div>
@@ -367,14 +371,26 @@ async function loadSite(site, withExits) {
     getDoc(doc(db, "custody_cycles", site)), getDoc(doc(db, "rosters", site)),
     getDocs(query(collection(db, "custody"), where("site", "==", site))),
     getDocs(query(collection(db, "custody_stock"), where("site", "==", site)))]);
-  const out = { site, cycle: cy.exists() ? cy.data() : null, roster: ro.exists() ? (ro.data().workers || []) : [], docs: [], stock: [], removals: {}, gone: {}, plan: await planOf(site) };
+  const out = { site, cycle: cy.exists() ? cy.data() : null, roster: ro.exists() ? (ro.data().workers || []) : [], docs: [], stock: [], removals: {}, leavers: {}, plan: await planOf(site) };
   cu.forEach(d => out.docs.push(d.data())); st.forEach(d => out.stock.push(d.data()));
   if (withExits) {
-    // تاريخ الخروج: الشيل من الكشف (من غير «نقل»)، أو «مشي» من الإدارة
+    // تاريخ الخروج وسببه: من السجل (site_leavers — السيرفر بيكتبه بعد اعتماد الـ HR)، ولو لسه مستني الـ HR: الشيل من الكشف
+    try { const lv = await getDoc(doc(db, "site_leavers", site)); out.leavers = lv.exists() ? (lv.data().leavers || {}) : {}; } catch (e) {}
     try { (await getDocs(query(collection(db, "sheet_removals"), where("site", "==", site)))).forEach(d => { const r = d.data(); out.removals[r.code] = r; }); } catch (e) {}
-    try { (await getDocs(query(collection(db, "roster_overrides"), where("site", "==", site)))).forEach(d => { const r = d.data(); if (r.type === "مشي") out.gone[r.code] = r; }); } catch (e) {}
   }
   return out;
+}
+// تاريخ الخروج وسببه لعامل عهدته على الموقع ده ومش في كشفه:
+//  1) من السجل (site_leavers): مشي / اتنقل لموقع مالوش عهدة / اتحوّل يومية أو بديل — بتاريخه الحقيقى
+//  2) لسه مستني الـ HR: الشيل من الكشف المطبوع (نقل مستني = العهدة هتتنقل معاه ← مش خروج)
+//  3) غير كده: «مش في الكشف»
+function exitOf(d, c) {
+  const lv = d.leavers[c.nid];
+  if (lv) return { exitDate: lv.date || "", why: lv.reason || "خرج" };
+  const rem = d.removals[c.code];
+  if (rem && rem.reason === "نقل لموقع تاني") return { skip: true };
+  if (rem) return { exitDate: rem.at?.toDate ? ymd(rem.at.toDate()) : "", why: (rem.reason || "اتشال من الكشف") + " — مستني الـ HR" };
+  return { exitDate: "", why: "مش في الكشف" };
 }
 const repErr = e => show($("rep-msg"), "err", "مقدرتش أجيب التقرير: " + (e.code === "permission-denied" ? "مفيش صلاحية" : e.message));
 function repTable(head, rows, file, sheet) {
@@ -462,10 +478,8 @@ $("rep-left").onclick = async () => {
       d.docs.filter(c => !inRoster.has(String(c.nid))).forEach(c => {
         const items = ITEMS.filter(i => { const e = c.issues?.[d.cycle.start + "__" + i.id]; return e && !e.returned_at; });
         if (!items.length) return;
-        const rem = d.removals[c.code], ov = d.gone[c.code];
-        if (rem && rem.reason === "نقل لموقع تاني") return;   // اتنقل = العهدة معاه، مش خروج
-        const exitDate = rem?.at?.toDate ? ymd(rem.at.toDate()) : (ov?.from || "");
-        const why = rem ? (rem.reason || "اتشال من الكشف") : ov ? "مشي (الإدارة)" : "مش في الكشف";
+        const { exitDate, why, skip } = exitOf(d, c);
+        if (skip) return;   // نقل مستني الـ HR = العهدة هتتنقل معاه، مش خروج
         const left = monthsLeft((exitDate || ymd(new Date())).slice(0, 7), d.cycle.end);
         rows.push([c.name, c.code, c.nid, c.job, d.site,
           items.map(i => i.ar).join(" + "), items.map(i => c.issues[d.cycle.start + "__" + i.id].at).join(" / "),
@@ -508,10 +522,8 @@ else $("rep-log").onclick = async () => {
       d.log.forEach(r => (byKey[r.nid + "|" + r.key] = byKey[r.nid + "|" + r.key] || []).push(r));
       Object.values(byKey).forEach(a => a.sort((x, y) => (x.at?.toMillis?.() || 0) - (y.at?.toMillis?.() || 0)));
       d.docs.filter(c => !inRoster.has(String(c.nid))).forEach(c => {
-        const rem = d.removals[c.code], ov = d.gone[c.code];
-        if (rem && rem.reason === "نقل لموقع تاني") return;   // اتنقل = العهدة معاه، مش خروج
-        const exitDate = rem?.at?.toDate ? ymd(rem.at.toDate()) : (ov?.from || "");
-        const why = rem ? (rem.reason || "اتشال من الكشف") : ov ? "مشي (الإدارة)" : "مش في الكشف";
+        const { exitDate, why, skip } = exitOf(d, c);
+        if (skip) return;   // نقل مستني الـ HR = العهدة هتتنقل معاه، مش خروج
         ITEMS.forEach(i => {
           const k = d.cycle.start + "__" + i.id, e = c.issues?.[k], lg = byKey[c.nid + "|" + k] || [], last = lg[lg.length - 1];
           if (!e && !lg.length) return;
