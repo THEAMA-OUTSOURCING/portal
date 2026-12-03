@@ -2,6 +2,7 @@
 import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
+import { planDetail } from './plan.js?v=20261203a';
 import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261203a';
 
 
@@ -141,36 +142,7 @@ function clientPlan(m, amends, day) {
   return map;
 }
 
-// تحويل سطور العميل لمواقع ووظايف الرواتب
-function toInternal(cmap) {
-  const st = S.settings || { locMap: {}, posMap: {}, overrides: [], splits: [] };
-  const targets = new Map(), warnings = [], unmapped = [];
-  const add = (site, job, n, base, amended) => {
-    const k = site + "|" + job;
-    const t = targets.get(k) || { site, job, plan: 0, base: 0, amended: false };
-    t.plan += n; t.base += base; t.amended = t.amended || amended; targets.set(k, t);
-  };
-  cmap.forEach(e => {
-    const job = st.posMap[nkey(e.pos)];
-    const split = (st.splits || []).find(s => ckey(s.loc, s.pos) === ckey(e.loc, e.pos));
-    if (!job) { unmapped.push(`${short(e.loc)} — ${e.pos}`); return; }
-    if (split && split.parts?.length) {
-      const sum = split.parts.reduce((a, p) => a + Number(p.count || 0), 0);
-      if (sum !== e.value) warnings.push(`${short(e.loc)} ${e.pos}: العدد الساري ${e.value} والتوزيع الداخلي مجموعه ${sum}. الفرق اتحسب على "${split.parts[0].site}"، حدّث التوزيع من الإعدادات.`);
-      split.parts.forEach((p, i) => {
-        const n = Number(p.count || 0) + (i === 0 ? e.value - sum : 0);
-        const b = Number(p.count || 0) + (i === 0 ? e.base - sum : 0);
-        add(norm(p.site), job, n, b, e.amended);
-      });
-      return;
-    }
-    const ov = (st.overrides || []).find(o => ckey(o.loc, o.pos) === ckey(e.loc, e.pos));
-    const site = ov ? norm(ov.site) : st.locMap[norm(e.loc)];
-    if (!site) { unmapped.push(`${short(e.loc)} — ${e.pos}`); return; }
-    add(site, job, e.value, e.base, e.amended);
-  });
-  return { targets, warnings, unmapped };
-}
+// تحويل سطور العميل لمواقع ووظايف الرواتب: planDetail في shared.js (5أ — كان toInternal هنا، نسخة تانية من نفس الحساب)
 
 // كشوف المواقع الحالية + البدلاء — بتتقري مرة مع فتح الشهر (قراءتين لكل موقع)
 async function loadRosters() {
@@ -213,21 +185,25 @@ function actualMap(targets) {
 let F = "all", chgOnly = true, DASH = [];
 function renderDash() {
   const m = S.month, warn = $("dash-warn"); hide(warn);
-  if (!S.plans[m]) {
+  // أول أيام الشهر قبل رفع الشيت الجديد: أرقام آخر شيت قبله بعد كل تعديلاته — زي صفحة الحضور (محمود 3-12)
+  const pmOwn = S.plans[m] ? m : prevMonthKey(m), carried = pmOwn !== m;
+  if (!pmOwn) {
     $("dash-body").classList.add("hidden"); $("dash-empty").classList.remove("hidden");
     $("dash-empty").innerHTML = `<h2>مفيش شيت احتياج لشهر ${monthLabel(m)}</h2><p class="muted">ارفعه من تبويب "رفع شيت الاحتياج".</p>`;
     return;
   }
   $("dash-body").classList.remove("hidden"); $("dash-empty").classList.add("hidden");
   const day = $("asof").value;
-  const cmap = clientPlan(m, S.amends, day);
-  const { targets, warnings, unmapped } = toInternal(cmap);
-  // شيبسي مالهاش شيت احتياج: المخطط الثابت (HC CFI) من xl-attendance.js
+  const amendsUsed = carried ? S.prevAmends : S.amends;   // S.prevAmends = تعديلات prevMonthKey(m) = شهر الشيت هنا
+  const cmap = clientPlan(pmOwn, amendsUsed, carried ? monthEnd(pmOwn) : day);
+  // الحساب نفسه من shared.js (planDetail) — نفس اللي الحضور والتقارير والعهد بيستخدموه
+  const { targets, warnings, unmapped } = planDetail({ month: m, pm: pmOwn, plan: S.plans[pmOwn], amends: amendsUsed, set: S.settings }, day);
+  // شيبسي مالهاش شيت احتياج: المخطط الثابت من config/sites — للموقع اللي مالوش أرقام في الشيت (نفس قاعدة withFixed)
   let chipsyTotal = 0;
-  Object.entries(CHIPSY_SITE_PLAN).forEach(([site, jobs]) => Object.entries(jobs).forEach(([job, n]) => {
-    const k = site + "|" + job; if (targets.has(k)) return;
-    targets.set(k, { site, job, plan: n, base: n, amended: false, fixed: true }); chipsyTotal += n;
-  }));
+  Object.entries(CHIPSY_SITE_PLAN).forEach(([site, jobs]) => {
+    if ([...targets.values()].some(t => t.site === site)) return;
+    Object.entries(jobs).forEach(([job, n]) => { targets.set(site + "|" + job, { site, job, plan: n, base: n, amended: false, fixed: true }); chipsyTotal += n; });
+  });
   const act = actualMap(targets);
   const sites = new Set([...targets.values()].map(t => t.site));
   const keys = new Set([...targets.keys(), ...[...act.keys()].filter(k => sites.has(k.split("|")[0]))]);
@@ -238,6 +214,7 @@ function renderDash() {
       secs: secRows(site, job, a?.secs || {}) };
   });
   const msgs = [];
+  if (carried) msgs.push(`شيت احتياج ${monthLabel(m)} لسه ماترفعش — الأرقام من شيت ${monthLabel(pmOwn)} بعد كل تعديلاته (زي صفحة الحضور).`);
   if (!S.settings) msgs.push("الإعدادات (المطابقة) لسه متحفظتش. افتح تبويب الإعدادات ودوس \"تحميل الإعدادات المبدئية\" ثم \"حفظ\".");
   if (S.rosterMissing?.length) msgs.push("مقدرتش أقرا كشف: " + S.rosterMissing.join("، ") + " — الموجود فيها هيبان صفر.");
   if (unmapped.length) msgs.push("سطور في شيت العميل مش متطابقة مع الرواتب: " + unmapped.join("، ") + ". ضيفها في الإعدادات.");

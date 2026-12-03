@@ -1,7 +1,7 @@
 // page-attendance.js — سكريبت صفحة attendance.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, db, auth, actorEmail, ATT_SITES, SUP_SITES, fetchPlanBase, planBySite, alignPlan, jkey, TIME_SITES, guessTimes, calcHours, MAX_SHIFT_MIN, isHelperJob, specialOf, MISSION_SHIFT, enDigits, hasRestSubs, typeOk, typeErr, typeSelect, jobOk, jobOptions, isBasic, nearWorkers, nameParts, ask, tell, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, addDoc, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, onSnapshot, Timestamp, serverTimestamp, updateDoc, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { openPrintView, openOrderEditor, printOrder, secsForJob, secOptions } from './sheet.js?v=20261203a';
-import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
+import { sitePlan, withFixed } from './plan.js?v=20261203a';   // المطلوب (شيت الاحتياج أو المخطط الثابت)
 
 
 const $ = id => document.getElementById(id);
@@ -19,10 +19,9 @@ const S = { regional: false, admin: false, office: false, timed: false, prevIn: 
 async function loadPlan() {
   const site = S.site, date = S.date;   // الموقع واليوم وقت الطلب (لو اتغيروا قبل ما الرد يرجع، الرد القديم يتساب)
   let plan = {};
-  try { plan = planBySite(await fetchPlanBase(date.slice(0, 7)), date)[site] || {}; }
-  catch (e) { plan = {}; }
-  // شيبسي مالهاش شيت احتياج على البوابة: المخطط الثابت (HC CFI)
-  if (!Object.keys(plan).length && CHIPSY_SITE_PLAN[site]) plan = { ...CHIPSY_SITE_PLAN[site] };
+  // شيت الاحتياج، ولو الموقع مالوش أرقام فيه (شيبسي): المخطط الثابت — القاعدة في plan.js (sitePlan)
+  try { plan = sitePlan(await fetchPlanBase(date.slice(0, 7)), date, site); }
+  catch (e) { plan = withFixed({}, site); }
   if (site === S.site && date === S.date) S.plan = plan;
 }
 // المطلوب بأسماء وظايف الكشف (توحيد الإملاء ى/ي، أ/ا، ة/ه) — كل القراءات من هنا مش من S.plan مباشرة

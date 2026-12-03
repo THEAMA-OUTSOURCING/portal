@@ -2,6 +2,7 @@
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { printOrder } from './sheet.js?v=20261203a';
 import { sitesOf, sitePeriod, groupsOf } from './sites.js?v=20261203d';
+import { sitePlan } from './plan.js?v=20261203a';
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 import { jobLabel } from './xl-attendance.js?v=20261130a';
 
@@ -733,7 +734,8 @@ const tIssues = d => TIME_SITES.includes(d.site) ? Object.values(d.entries || {}
 const canAp = d => canEd(d) && !tIssues(d);
 // الاحتياج بتاع يوم: الخطة محفوظة دقيقتين لكل شهر في shared.js. شهر من غير خطة = {} (مفيش حد)،
 // لكن لو القراية نفسها فشلت بيطلع خطأ — الاعتماد بيقف بدل ما يعدّى من غير فحص العدد (ب1)
-async function planOf(d) { return planBySite(await fetchPlanBase(d.date.slice(0, 7)), d.date)[d.site] || {}; }
+// شيبسي (مالهاش شيت): المخطط الثابت — sitePlan في plan.js (محمود 3-12: التقارير زي الحضور)
+async function planOf(d) { return sitePlan(await fetchPlanBase(d.date.slice(0, 7)), d.date, d.site); }
 // «نسخة» اليوم: أى حفظ من المشرف أو الإقليمى أو الأدمن أو تحديث الساعات بيغيّر واحد من الأوقات دى
 const tsKey = t => t && t.seconds != null ? t.seconds + "." + (t.nanoseconds || 0) : "";
 const verOf = x => [x.status, ...["confirmed_at", "reviewed_at", "admin_edited_at", "times_refreshed_at", "approved_at"].map(k => tsKey(x[k]))].join("|");
@@ -799,7 +801,7 @@ $("a-list").onclick = async e => {
       A.roster = [];
       try { const ro = await getDoc(doc(db, "rosters", d.site)); A.roster = ro.exists() ? ro.data().workers || [] : []; } catch (er) {}
       A.planErr = false;
-      try { A.plan = planBySite(await fetchPlanBase(d.date.slice(0, 7)), d.date)[d.site] || {}; } catch (er) { A.planErr = true; }
+      try { A.plan = sitePlan(await fetchPlanBase(d.date.slice(0, 7)), d.date, d.site); } catch (er) { A.planErr = true; }
       if (A.cur !== d) return;
     }
     $("a-dhead").innerHTML = `<th>الاسم</th><th>الوظيفة</th><th>الحالة</th>${timedDay ? "<th>الساعات</th>" : ""}<th>قراءة الصورة</th><th>البديل</th><th>ملاحظة</th>`;
@@ -827,7 +829,7 @@ async function paperOrder(d) {
     const [r, o, pl, base] = await Promise.all([getDoc(doc(db, "rosters", d.site)), getDoc(doc(db, "sheet_order", d.site)),
       getDoc(doc(db, "pools", d.site)), fetchPlanBase(d.date.slice(0, 7)).catch(() => null)]);
     const subs = (pl.exists() ? pl.data().workers || [] : []).filter(p => /راحات/.test(p.type || "") && String(p.name || "").trim() && /^\d{14}$/.test(String(p.nid || "")) && String(p.job || "").trim());
-    return ORD_CACHE[key] = printOrder({ roster: r.exists() ? r.data().workers || [] : [], subs, order: o.exists() ? o.data() : null, plan: alignPlan(planBySite(base, d.date)[d.site] || {}, (r.exists() ? r.data().workers || [] : []).map(w => w.job)) });
+    return ORD_CACHE[key] = printOrder({ roster: r.exists() ? r.data().workers || [] : [], subs, order: o.exists() ? o.data() : null, plan: alignPlan(sitePlan(base, d.date, d.site), (r.exists() ? r.data().workers || [] : []).map(w => w.job)) });
   } catch (e) { return null; }   // من غير ترتيب: بالاسم
 }
 // صور اليوم: الأحدث الأول وعليها «آخر صورة». الصورة بتفضل على البوابة 14 يوم، وبعد كده على السيرفر بس

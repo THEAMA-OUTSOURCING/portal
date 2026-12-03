@@ -320,9 +320,6 @@ export function alignPlan(plan, jobs) {
   Object.entries(plan || {}).forEach(([j, n]) => { const k = by.get(jkey(j)) || j; out[k] = (out[k] || 0) + (Number(n) || 0); });
   return out;
 }
-const pnorm = s => String(s ?? "").replace(/\s+/g, " ").trim();
-const pkey = s => pnorm(s).toLowerCase();
-const ckey = (loc, pos) => pnorm(loc) + "|" + pkey(pos);
 
 // بيانات المخطط الساري لشهر: آخر شيت متسجل لحد الشهر ده + تعديلاته + جدول المطابقة.
 // بيرجّع null لو مفيش شيت أو مفيش إعدادات.
@@ -364,29 +361,8 @@ async function loadPlanBase(month) {
   return { month, pm, plan, amends, set };
 }
 
-// العدد المطلوب ليوم معين: { موقع: { وظيفة: عدد } }
-export function planBySite(base, date) {
-  const out = {};
-  if (!base) return out;
-  const { month, pm, plan, amends, set } = base;
-  const day = pm === month ? date : pm + "-31";
-  const cmap = new Map();
-  plan.rows.forEach(r => { const k = ckey(r.loc, r.pos); const e = cmap.get(k) || { loc: pnorm(r.loc), pos: pnorm(r.pos), value: 0 }; e.value += Number(r.hc) || 0; cmap.set(k, e); });
-  cmap.forEach((e, k) => { const hits = amends.filter(a => ckey(a.loc, a.pos) === k && a.effective_date <= day); if (hits.length) e.value = hits[hits.length - 1].to; });
-  const add = (site, job, n) => { if (!site) return; (out[site] = out[site] || {})[job] = (out[site][job] || 0) + n; };
-  cmap.forEach(e => {
-    const job = set.posMap?.[pkey(e.pos)]; if (!job) return;
-    const split = (set.splits || []).find(x => ckey(x.loc, x.pos) === ckey(e.loc, e.pos));
-    if (split?.parts?.length) {
-      const sum = split.parts.reduce((a, p) => a + Number(p.count || 0), 0);
-      split.parts.forEach((p, i) => add(pnorm(p.site), job, Number(p.count || 0) + (i === 0 ? e.value - sum : 0)));
-      return;
-    }
-    const ov = (set.overrides || []).find(o => ckey(o.loc, o.pos) === ckey(e.loc, e.pos));
-    add(ov ? pnorm(ov.site) : set.locMap?.[pnorm(e.loc)], job, e.value);
-  });
-  return out;
-}
+// ===== حساب المطلوب: في plan.js (5أ) — هنا بس إعادة تصدير زي ما كان =====
+export { planBySite, planDetail, sitePlan, withFixed } from './plan.js?v=20261203a';
 
 // ===== ساعات الحضور والانصراف (مصنع العامرية وفرع العجمى وطنطا مصنع) =====
 // المشرف بيكتب الوقت بإيده من غير صبح/مسا: البوابة بتخمّن من بدايات الورديات المعروفة (جدول Code&time PCE)

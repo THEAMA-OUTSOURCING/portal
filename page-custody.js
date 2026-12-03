@@ -1,6 +1,6 @@
 // page-custody.js — سكريبت صفحة custody.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { db, auth, actorEmail, SUP_SITES, ask, fetchPlanBase, planBySite, alignPlan, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, addDoc, writeBatch, query, where, onSnapshot, runTransaction, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
-import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
+import { sitePlan, withFixed } from './plan.js?v=20261203a';   // المطلوب (شيت الاحتياج أو المخطط الثابت)
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 
 const $ = id => document.getElementById(id);
@@ -35,8 +35,8 @@ let PLAN_BASE = null;
 async function planOf(site) {
   const today = ymd(new Date());
   let plan = {};
-  try { if (!PLAN_BASE) PLAN_BASE = fetchPlanBase(today.slice(0, 7)); plan = planBySite(await PLAN_BASE, today)[site] || {}; } catch (e) { plan = {}; }
-  if (!Object.keys(plan).length && CHIPSY_SITE_PLAN[site]) plan = { ...CHIPSY_SITE_PLAN[site] };
+  // شيت الاحتياج، ولو الموقع مالوش أرقام فيه (شيبسي): المخطط الثابت — القاعدة في plan.js (sitePlan)
+  try { if (!PLAN_BASE) PLAN_BASE = fetchPlanBase(today.slice(0, 7)); plan = sitePlan(await PLAN_BASE, today, site); } catch (e) { plan = withFixed({}, site); }
   return plan;
 }
 // المطلوب لوظيفة (بأسماء وظايف الكشف) — null = مفيش حد
