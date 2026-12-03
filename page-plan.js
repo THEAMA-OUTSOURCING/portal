@@ -2,7 +2,7 @@
 import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
-import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261126a';
+import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261203a';
 
 
 // ===== الإعدادات المبدئية (من مطابقة أكتوبر 2026) =====

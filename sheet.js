@@ -724,7 +724,19 @@ export async function openOrderEditor(opts) {
     }).join(" &nbsp;·&nbsp; ");
   }
 
+  // لو خانة المكان عليها الكيرسر وفيها رقم ماتأكدش (مادستش Enter) وبعدين حصل سحب: شيل الشاشة بيعمل blur → change → render
+  // تانى جوه الأولانى والمتصفح بيقع (NotFoundError). فبنشيل الكيرسر الأول ونتجاهل الـ change اللى بيطلع منه.
+  let rendering = false;
   function render() {
+    if (rendering) return;
+    rendering = true;
+    try {
+      const a = document.activeElement;
+      if (a && a !== document.body && so.contains(a)) a.blur();
+      draw();
+    } finally { rendering = false; }
+  }
+  function draw() {
     if (!tab) { so.innerHTML = `<div class="so-in"><p>كشف الموقع فاضي.</p><button class="btn sec" data-act="close">رجوع</button></div>`; return; }
     const layout = buildJobs(opts.roster, asOrder(), opts.plan, opts.subs);
     const info = new Map(layout[tab].map(j => [j.job, j]));
@@ -788,7 +800,7 @@ export async function openOrderEditor(opts) {
           handle: ".h", animation: 120, ghostClass: "sortable-ghost",
           onEnd: () => {
             state.lists[tab][Number(ul.dataset.job)].keys = [...ul.querySelectorAll("li")].map(li => li.dataset.k);
-            dirty = true; render();
+            dirty = true; setTimeout(render);   // بعد ما Sortable يخلص شغله على العنصر اللى اتسحب
           },
         });
       });
@@ -840,6 +852,7 @@ export async function openOrderEditor(opts) {
   });
 
   const posCommit = inp => {
+    if (rendering || !inp.isConnected) return;
     const li = inp.closest("li"), k = li.dataset.k;
     const list = state.lists[tab][Number(li.parentElement.dataset.job)].keys;
     const v = parseInt(inp.value, 10);
