@@ -862,7 +862,7 @@ input.tv[type=file]{cursor:pointer;min-height:44px;}`;
   document.addEventListener("change", e => tvPaint(e.target), true);
   document.addEventListener("keydown", e => {
     const el = e.target;
-    if (tvOn(el) && el.type !== "file" && e.key.length === 1) el.classList.add("tv-edit");   // بيكتب التاريخ بإيده
+    if (tvOn(el) && el.type !== "file" && typeof e.key === "string" && e.key.length === 1) el.classList.add("tv-edit");   // بيكتب التاريخ بإيده
   }, true);
   document.addEventListener("focusout", e => { const el = e.target; if (tvOn(el)) { el.classList.remove("tv-edit"); el.__tv = null; tvPaint(el); } }, true);
   const fine = window.matchMedia && window.matchMedia("(pointer:fine)").matches;
