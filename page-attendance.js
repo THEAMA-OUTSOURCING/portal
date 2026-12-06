@@ -2,6 +2,7 @@
 import { dTxt, cnt, db, auth, actorEmail, ATT_SITES, SUP_SITES, fetchPlanBase, planBySite, alignPlan, jkey, TIME_SITES, guessTimes, calcHours, MAX_SHIFT_MIN, isHelperJob, specialOf, MISSION_SHIFT, enDigits, hasRestSubs, typeOk, typeErr, typeSelect, jobOk, jobOptions, isBasic, nearWorkers, nameParts, ask, tell, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, addDoc, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, onSnapshot, Timestamp, serverTimestamp, updateDoc, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { openPrintView, openOrderEditor, printOrder, secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitePlan, withFixed } from './plan.js?v=20261203a';   // المطلوب (شيت الاحتياج أو المخطط الثابت)
+import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح + الإلغاء (الخطوة 6)
 
 
 const $ = id => document.getElementById(id);
@@ -1331,10 +1332,8 @@ $("m-remove-save").addEventListener("click", async () => {
     const bt = writeBatch(db), evRef = lvOpen ? doc(db, "worker_events", lvOpen.id) : doc(collection(db, "worker_events"));
     bt.set(doc(db, "sheet_removals", S.site + "__" + code), { site: S.site, code, name: w.name, reason,
       note, ...(tcode ? { event_id: evRef.id } : {}), by: u.uid, by_email: actorEmail(u), at: serverTimestamp() });
-    if (tcode && !lvOpen) bt.set(evRef, { kind: "leave", status: "pending", source: "page", branch: S.site, site: S.site,
-      code: tcode, roster_code: code, name: w.name, nid: String(w.nid || ""), job: w.job || "", type: w.type || "",
-      left_date: ymd(new Date()), reason, ...(note ? { note: note.slice(0, 300) } : {}),
-      by: u.uid, by_email: actorEmail(u), created_at: serverTimestamp() });
+    if (tcode && !lvOpen) bt.set(evRef, FORCE.leaveEvent(actor(), { branch: S.site, code: tcode, roster_code: code, name: w.name,
+      nid: w.nid, job: w.job, type: w.type, left_date: ymd(new Date()), reason, note }));
     await bt.commit();
     // عامل جديد لسه بكود مؤقت: طلب إضافته (لو المشرف ده اللي بعته) بيتلغي
     if (!tcode && w.nid) await cancelMine("hire", "nid", String(w.nid));
@@ -1422,10 +1421,8 @@ $("mt-save").addEventListener("click", async () => {
     if (ch || lv) { $("mt-save").disabled = false; return show($("m-msg"), "err", ch ? `فيه طلب تغيير نوع لـ ${w.name} لسه مستني الـ HR (← ${ch.to.type}).`
       : `فيه طلب خروج لـ ${w.name} لسه مستني الـ HR — لو لسه شغال، الـ HR لازم يرفض طلب الخروج الأول.`); }
     const u = auth.currentUser, bt = writeBatch(db), evRef = doc(collection(db, "worker_events"));
-    bt.set(evRef, { kind: "change", status: "pending", source: "page", branch: S.site, site: S.site,
-      code: tc, ...(offSheet ? { roster_code: row.code } : {}), name: w.name || "", nid: String(w.nid || ""), job: w.job || "", type: w.typeNow,
-      to: { type }, effective: from, ...(note ? { note: note.slice(0, 300) } : {}),
-      by: u.uid, by_email: actorEmail(u), created_at: serverTimestamp() });
+    bt.set(evRef, FORCE.changeEvent(actor(), { branch: S.site, code: tc, ...(offSheet ? { roster_code: row.code } : {}), name: w.name,
+      nid: w.nid, job: w.job, type: w.typeNow, to: { type }, effective: from, note }));
     if (offSheet) bt.set(doc(db, "sheet_removals", S.site + "__" + row.code), { site: S.site, code: row.code, name: w.name || "",
       reason: "تغيير نوع", note: `${w.typeNow} ← ${type} — مستني الـ HR`, event_id: evRef.id, by: u.uid, by_email: actorEmail(u), at: serverTimestamp() });
     await bt.commit();
@@ -1522,34 +1519,16 @@ $("nc-ok").addEventListener("click", async () => {
   $("nc-ok").disabled = false;
 });
 
+// طلبات القوة (force.js): F = اللي الملف محتاجه من Firestore، وa = الحساب اللي باعت الطلب دلوقتي
+const F = { db, collection, query, where, getDocs, getDoc, doc, updateDoc, serverTimestamp };
+const actor = () => { const u = auth.currentUser; return FORCE.actorOf(u, actorEmail(u), serverTimestamp()); };
 // إلغاء طلب مستني بعته الحساب ده (إضافة بالرقم القومي، أو خروج بكود الكشف) — بيرجّع عدد اللي اتلغى
-async function cancelMine(kind, field, value) {
-  const u = auth.currentUser;
-  const snap = await getDocs(query(collection(db, "worker_events"), where("branch", "==", S.site), where(field, "==", value)));
-  let n = 0;
-  for (const d of snap.docs) {
-    const e = d.data();
-    if (e.kind !== kind || e.status !== "pending" || e.source !== "page" || e.by !== u.uid) continue;
-    try { await updateDoc(d.ref, { status: "cancelled", cancelled_at: serverTimestamp() }); n++; } catch (e) {}
-  }
-  return n;
-}
+const cancelMine = (kind, field, value) => FORCE.cancelMine(F, auth.currentUser.uid, S.site, kind, field, value);
 // إلغاء طلب واحد بعينه (الطلب المربوط بالشيل) لو الحساب ده اللي بعته ولسه مستني — بيرجّع 1 أو 0
-async function cancelEvent(id) {
-  try {
-    const d = await getDoc(doc(db, "worker_events", id)), e = d.exists() ? d.data() : null;
-    if (!e || e.status !== "pending" || e.source !== "page" || e.by !== auth.currentUser.uid) return 0;
-    await updateDoc(d.ref, { status: "cancelled", cancelled_at: serverTimestamp() });
-    return 1;
-  } catch (e) { return 0; }
-}
+const cancelEvent = id => FORCE.cancelEvent(F, auth.currentUser.uid, id);
 // طلبات الخروج والتغيير المفتوحة لعامل (بكود السجل T) في الموقع ده — عشان مايتبعتش طلبين متعارضين لنفس العامل
-const EV_OPEN = ["pending", "error", "approved"];
-async function openEvents(tcode) {
-  const snap = await getDocs(query(collection(db, "worker_events"), where("branch", "==", S.site), where("code", "==", tcode)));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => ["leave", "change"].includes(e.kind) && EV_OPEN.includes(e.status));
-}
-const evDesc = e => e.kind === "leave" ? "خروج" : Object.entries(e.to || {}).map(([k, v]) => ({ type: "النوع", job: "الوظيفة", site: "الموقع" }[k] || k) + " ← " + v).join("، ");
+const openEvents = tcode => FORCE.openEvents(F, S.site, tcode);
+const evDesc = FORCE.evDesc;
 // شيل مربوط بطلب تغيير (مش خروج): تغيير نوع، أو نقل لموقع تاني من «بيانات العمال»
 const chgRemoval = r => r.reason === "تغيير نوع" || String(r.note || "").startsWith("طلب نقل");
 // ===== طلب إضافة للـ HR (السجل الموحد) =====
@@ -1593,11 +1572,8 @@ async function cardThumb(b64) {
   } catch (e) {}
   return "";
 }
-function hireEvent(u, w) {
-  return { kind: "hire", status: "pending", source: "page", branch: S.site, site: S.site, name: w.name, nid: w.nid, phone: w.phone,
-    job: w.job, type: w.type, first_day: w.first_day, ...(w.check_id ? { check_id: w.check_id } : {}), ...(w.card_img ? { card_img: w.card_img } : {}),
-    by: u.uid, by_email: actorEmail(u), created_at: serverTimestamp() };
-}
+// طلب إضافة للـ HR من الموقع ده (force.js)
+const hireEvent = (u, w) => FORCE.hireEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()), { branch: S.site, ...w });
 
 // ===== البطاقة =====
 const ID = { purpose: null, target: null, check: null, result: null, unsub: null, front: null, back: null, typed: null };

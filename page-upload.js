@@ -1,6 +1,7 @@
 // page-upload.js — سكريبت صفحة upload.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, cnt, db, auth, actorEmail, fetchPlanBase, planBySite, alignPlan, nearWorkers, sameName, ask, wireStaffLogin, esc, serverNow, serverClock, doc, getDoc, getDocs, addDoc, collection, query, where, writeBatch, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
+import { dTxt, cnt, db, auth, actorEmail, fetchPlanBase, planBySite, alignPlan, nearWorkers, sameName, ask, wireStaffLogin, esc, serverNow, serverClock, doc, getDoc, getDocs, addDoc, collection, query, where, writeBatch, serverTimestamp, updateDoc, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan, SITES, jobOn, pjFromRecord, sameJob } from './xl-attendance.js?v=20261206a';
+import * as FORCE from './force.js?v=20261206a';   // طلبات القوة (الخطوة 6)
 
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
@@ -356,16 +357,16 @@ $("save").onclick = async () => {
       await b.commit();
       show($("s-msg"), "info", `اتحفظ ${Math.min(i + 20, list.length)} من ${list.length}...`);
     }
-    // العمال الجداد (مش في السجل ومش بلاك ليست) → طلب إضافة لـ HR، مرة واحدة بس لكل رقم قومي
+    // العمال الجداد (مش في السجل ومش بلاك ليست) → طلب إضافة لـ HR، مرة واحدة بس لكل رقم قومي:
+    // لو عليه طلب إضافة مفتوح في أي موقع (مستني / فيه خطأ / اتعتمد / اترد) مابيتبعتش تاني (force.js — محمود 6-12)
     let sent = 0, hrErr = "";
+    const F = { db, collection, query, where, getDocs, getDoc, doc, updateDoc, serverTimestamp };
     const a = $("p-from").value, z = $("p-to").value;
     try { for (const w of Object.values(S.newbies || {})) {
       if (!w.present || w.first > z) continue;
-      const ex = await getDocs(query(collection(db, "worker_events"), where("branch", "==", w.site), where("nid", "==", w.nid), where("kind", "==", "hire")));
-      if (ex.docs.some(x => x.data().status !== "rejected")) continue;
-      await addDoc(collection(db, "worker_events"), { kind: "hire", status: "pending", source: "excel", file: S.fileName, company: S.type,
-        branch: w.site, site: w.site, name: w.name, nid: w.nid, phone: "", job: w.job, type: "اساسي", first_day: w.first < a ? a : w.first,
-        by: u.uid, by_email: actorEmail(u), created_at: serverTimestamp() });
+      if (await FORCE.openHire(F, w.nid, S.scoped)) continue;
+      await addDoc(collection(db, "worker_events"), FORCE.hireExcelEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()),
+        { branch: w.site, file: S.fileName, company: S.type, name: w.name, nid: w.nid, job: w.job, first_day: w.first < a ? a : w.first }));
       sent++;
     } } catch (er) { hrErr = er.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : er.message; }
     show($("s-msg"), hrErr ? "warn" : "ok", `اتحفظ ${cnt(list.length, "يوم")} ✓ — تقدر تشوفهم في تقارير الحضور.` + (keptDays ? ` الحضور التاني المتسجل في ${cnt(keptDays, "يوم")} منهم فضل زي ما هو.` : "") + (sent ? ` واتبعت ${cnt(sent, "عامل")} ${sent === 1 ? "جديد" : "جداد"} لـ HR.` : "")

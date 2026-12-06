@@ -3,6 +3,7 @@ import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetc
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
 import { planDetail } from './plan.js?v=20261203a';
+import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح (الخطوة 6)
 import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261203a';
 
 
@@ -895,11 +896,9 @@ $("cd-exp").addEventListener("click", async () => {
 // كل تعديل بيروح worker_events (مستني). الأدمن و HR الفرع بيعتمدوه في نفس الخطوة (نفس الـ Rules بتاعة «اعتماد الحالات»).
 const canDecideSite = site => S.role === "admin" || (S.role === "hr" && (!S.scoped || S.scoped.includes(site)));
 const recCode = w => w.tcode || (/^T\d+$/.test(String(w.code)) ? String(w.code) : "");
-function forceEv(kind, w, extra) {
-  const u = auth.currentUser;
-  return { kind, status: "pending", source: "page", branch: w.site, site: w.site, name: w.name || "", ...extra,
-    by: u.uid, by_email: actorEmail(u), created_at: serverTimestamp() };
-}
+// طلبات القوة (force.js): FDB = اللي الملف محتاجه من Firestore، وactor = الحساب اللي باعت الطلب دلوقتي
+const FDB = { db, collection, query, where, getDocs, getDoc, doc, updateDoc, serverTimestamp };   // (F اسمه مستخدم للفلتر فوق)
+const actor = () => { const u = auth.currentUser; return FORCE.actorOf(u, actorEmail(u), serverTimestamp()); };
 // evs = [[ref, data, شيل؟]] — بيتكتبوا مع بعض، وبعدين الاعتماد لو اللى بعت HR (طلب الـ HR بيعتمده هو) — بيرجّع عدد اللي اتعتمد.
 // طلب الأدمن بيستنى الـ HR: مابيتمش اعتماده هنا، والـ Rules بترفض إن الأدمن يعتمد طلب هو اللى باعته.
 // الشيل من الكشف المطبوع (لو فيه) بيتكتب في نفس الدفعة مع طلبه — الـ Rules بتتأكد إن الطلب معاه
@@ -921,13 +920,13 @@ async function sendForce(evs) {
 function changeEv(w, type, job, site, from, note, reason) {
   const code = recCode(w);
   if (!code) throw new Error(`${w.name}: لسه مالوش كود في السجل (عامل جديد مستني الـ HR).`);
-  if (type === "مشي") return forceEv("leave", w, { code, roster_code: String(w.code), nid: String(w.nid || ""), job: w.job || "", type: w.type || "",
-    left_date: from || today(), reason: reason || "أخرى", ...(note ? { note: note.slice(0, 300) } : {}) });
+  if (type === "مشي") return FORCE.leaveEvent(actor(), { branch: w.site, code, roster_code: w.code, name: w.name, nid: w.nid, job: w.job, type: w.type,
+    left_date: from || today(), reason, note });
   const to = {};
   if (type && type !== w.type) to.type = type;
   if (job && job !== w.job) to.job = job;
   if (site && site !== w.site) to.site = site;
-  return forceEv("change", w, { code, to, effective: from || today(), ...(note ? { note: note.slice(0, 300) } : {}) });
+  return FORCE.changeEvent(actor(), { branch: w.site, code, name: w.name, to, effective: from || today(), note });
 }
 // [ref, data] للطلب، ومعاه الشيل من الكشف المطبوع لو التغيير بيطلّع العامل من كشف موقعه:
 // أساسي ← يومية / بديل راحات، أو نقل لموقع تاني. الاسم بيتشال على طول لحد قرار الـ HR (زي «شيل اسم» في صفحة الحضور)،
@@ -945,26 +944,15 @@ function forceItem(w, type, job, site, from, note, reason) {
     note: (toType ? `${typeLabel(w.type)} ← ${typeLabel(d.to.type)}` : `طلب نقل ← ${d.to.site}`) + " — مستني الـ HR",
     event_id: ref.id, by: u.uid, by_email: actorEmail(u), at: serverTimestamp() }]];
 }
-// طلبات الخروج والتغيير المفتوحة (مستني / فيه خطأ / بيتنفذ) — عشان مايتبعتش طلبين متعارضين لنفس العامل
-const EV_OPEN = ["pending", "error", "approved"];
-const evDesc = e => e.kind === "leave" ? "خروج" : "تغيير " + Object.entries(e.to || {}).map(([k, v]) => ({ type: "النوع", job: "الوظيفة", site: "الموقع" }[k] || k) + " ← " + v).join("، ");
-async function openEvsOf(w) {
-  const code = recCode(w); if (!code) return [];
-  const snap = await getDocs(query(collection(db, "worker_events"), where("branch", "==", w.site), where("code", "==", code)));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => ["leave", "change"].includes(e.kind) && EV_OPEN.includes(e.status));
-}
+// طلبات الخروج والتغيير المفتوحة (مستني / فيه خطأ / بيتنفذ) — عشان مايتبعتش طلبين متعارضين لنفس العامل (force.js)
+const evDesc = e => e.kind === "leave" ? "خروج" : "تغيير " + FORCE.evDesc(e);
+const openEvsOf = w => FORCE.openEvents(FDB, w.site, recCode(w));
 // كل الطلبات المفتوحة مرة واحدة (رفع الإكسيل) — {كود السجل: [طلبات]}
-async function openEvsAll() {
-  const c = collection(db, "worker_events"), out = {};
-  const snaps = await Promise.all(EV_OPEN.map(st => getDocs(S.scoped ? query(c, where("status", "==", st), where("branch", "in", W_SITES)) : query(c, where("status", "==", st)))));
-  snaps.forEach(sn => sn.forEach(d => { const e = d.data(); if (e.code && ["leave", "change"].includes(e.kind)) (out[e.code] = out[e.code] || []).push(e); }));
-  return out;
-}
+const openEvsAll = () => FORCE.openEventsAll(FDB, S.scoped ? W_SITES : null);
 // رفض عامل جديد لسه بكود مؤقت: بيترفض طلب إضافته (الـ HR بس) — السيرفر بيشيله من الكشف ويبلّغ المشرف
 async function rejectNew(nw, why) {
   if (!canDecideSite(nw.site)) throw new Error("الرفض للـ HR بس — من «اعتماد الحالات ← طلبات القوة».");
-  const snap = await getDocs(query(collection(db, "worker_events"), where("branch", "==", nw.site), where("nid", "==", nw.nid || nw.id)));
-  const ev = snap.docs.find(d => d.data().kind === "hire" && ["pending", "error"].includes(d.data().status));
+  const ev = await FORCE.pendingHireAt(FDB, nw.site, nw.nid || nw.id);
   const u = auth.currentUser;
   if (!ev) throw new Error("مالقيتش طلب إضافة مستني للعامل ده.");
   await updateDoc(ev.ref, { status: "rejected", decision_note: why.slice(0, 300), decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp() });
@@ -1422,12 +1410,9 @@ function swRow(name, nidIn, phoneIn, day) {
     || (!/^20\d{2}-\d{2}-\d{2}$/.test(day) ? "أول يوم شغل فاضي أو غلط" : "");
   return { name, nid, phone, day, bad };
 }
-// طلبات إضافة لسه مفتوحة بنفس الرقم القومي (أي موقع): مابتتبعتش تاني
-async function swOpenHire(nid) {
-  const ex = await getDocs(query(collection(db, "worker_events"), where("nid", "==", nid), where("kind", "==", "hire")));
-  return ex.docs.map(d => d.data()).find(d => ["pending", "error", "approved", "returned"].includes(d.status));
-}
-const swEvent = r => forceEv("hire", { site: SWVL_SITE, name: r.name }, { nid: r.nid, phone: r.phone, job: SWVL_SITE, type: "اساسي", first_day: r.day });
+// طلبات إضافة لسه مفتوحة بنفس الرقم القومي (أي موقع): مابتتبعتش تاني (force.js)
+const swOpenHire = nid => FORCE.openHire(FDB, nid, S.scoped);
+const swEvent = r => FORCE.hireEvent(actor(), { branch: SWVL_SITE, name: r.name, nid: r.nid, phone: r.phone, job: SWVL_SITE, type: "اساسي", first_day: r.day });
 const swErr = err => err.code === "permission-denied" ? "مش مسموح (يمكن الرقم القومي في البلاك ليست، أو القواعد الجديدة لسه ماتنشرتش)." : err.message;
 $("sw-add")?.addEventListener("click", async () => {
   const r = swRow($("sw-name").value, $("sw-nid").value, $("sw-phone").value, $("sw-day").value);
@@ -1576,7 +1561,7 @@ $("w-apply")?.addEventListener("click", async () => {
       const b = writeBatch(db), evRef = doc(collection(db, "worker_events"));
       b.set(doc(db, "new_workers", n.nid), { nid: n.nid, name: n.name, site: n.site, job: n.job, type: n.type, role: n.type === "اساسي" ? "roster" : "replacement",
         no_card: true, first_day: today(), event_id: evRef.id, added_by: u.uid, added_email: actorEmail(u), at: serverTimestamp() });
-      b.set(evRef, forceEv("hire", { site: n.site, name: n.name }, { nid: n.nid, phone: n.phone, job: n.job, type: n.type, first_day: today() }));
+      b.set(evRef, FORCE.hireEvent(actor(), { branch: n.site, name: n.name, nid: n.nid, phone: n.phone, job: n.job, type: n.type, first_day: today() }));
       await b.commit();
     }
     const evs = WS.pending.map(p => forceItem(p.cur, p.type, p.job, p.site, p.from, p.note, "أخرى"));

@@ -1,5 +1,6 @@
 // page-sijil.js — سكريبت صفحة sijil.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, db, auth, enDigits, actorEmail, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, serverTimestamp, onAuthStateChanged, canOpen, SUP_SITES } from './shared.js?v=20261126a';
+import * as FORCE from './force.js?v=20261206a';   // طلبات القوة (الخطوة 6)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
 const fmt = n => Number(n).toLocaleString("en-US");   // أرقام إنجليزي في كل البوابة
@@ -315,10 +316,8 @@ $("ins-save").onclick = async () => {
       const b = writeBatch(db);
       ok.slice(i, i + 400).forEach(x => {
         const w = x.w;
-        b.set(doc(collection(db, "worker_events")), { kind: "insurance", status: "approved", source: "page", branch: branchOf(w), site: w.site || "", code: w.id,
-          name: w.name || "", nid: x.nid, ins: k, move: x.move, date: x.date, ...(x.num ? (k === "social" ? { no: x.num } : { crt: x.num }) : {}),
-          ...(x.wage ? { wage: x.wage } : {}), ...(x.note ? { note: x.note } : {}),
-          by: u.uid, by_email: actorEmail(u), created_at: serverTimestamp(), decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp() });
+        b.set(doc(collection(db, "worker_events")), FORCE.insuranceEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()), { branch: branchOf(w), site: w.site,
+          code: w.id, name: w.name, nid: x.nid, ins: k, move: x.move, date: x.date, num: x.num, wage: x.wage, note: x.note }));
       });
       await b.commit(); n += Math.min(400, ok.length - i);
     }
