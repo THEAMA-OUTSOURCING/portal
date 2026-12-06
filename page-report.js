@@ -4,7 +4,7 @@ import { printOrder } from './sheet.js?v=20261203a';
 import { sitesOf, sitePeriod, groupsOf } from './sites.js?v=20261203d';
 import { sitePlan } from './plan.js?v=20261203a';
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
-import { jobLabel } from './xl-attendance.js?v=20261130a';
+import { jobLabel } from './xl-attendance.js?v=20261206a';
 
 // مواقع الساعات: الإضافي النهاري والليلي (بالدقايق) على خانة اليوم — والوقت اللي محتاج مراجعة بيتعلّم ومايتحسبش
 const TB_TIP = "الوقت محتاج مراجعة — اليوم ده مش محسوب في الإضافي";
@@ -94,7 +94,7 @@ function fpCell(e, offDay) {
   }
   if (e.s === "A") return offDay ? "" : "خ";
   if (e.c === "ز") return "";                                  // شيبسي: حضور زيادة عن المخطط — مش محسوب
-  return e.c === "ض" ? "م" : (e.c || "");                     // ق / ج / م / ط زي ما هي
+  return e.c === "ض" ? "م" : (e.c || "");                     // ق / ج / م / ط زي ما هي (ض: أيام قبل 5ب لو لسه ماتحوّلتش)
 }
 $("fp-go").onclick = async () => {
   const co = $("fp-co").value, from = $("fp-from").value, to = $("fp-to").value;
@@ -495,10 +495,10 @@ function loadExcelJS() {
     document.head.appendChild(s);
   }));
 }
-// رموز الإجازة بأجر (ج ورموز الإجازة في شيتات العملاء) بالأخضر،
+// رموز الإجازة بأجر (ج) بالأخضر — رموز العملاء بتتحول لرموز البوابة وقت الرفع (5ب: ف و ث اتشالوا)،
 // والمرضي والإجازة بدون أجر (خ) وباقي الرموز (استقالة، توقف، راحة، إصابة) بالأزرق — عشان يبان الفرق
 // (ع وب اتلغوا — الحالات القديمة بتتعرض ج وخ)
-const LEAVE_CODES = new Set(["ج", "ف", "و", "ث"]);
+const LEAVE_CODES = new Set(["ج"]);
 const isLeave = c => !!c?.l && LEAVE_CODES.has(c.v);
 const DAY_FULL = ["الأحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"];
 // بيبني الشيت من نفس بيانات الجدول المعروض (S.report)
