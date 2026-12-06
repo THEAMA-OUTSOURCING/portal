@@ -2,6 +2,7 @@
 import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261203d';   // مواقع شيبسي وصفات المواقع (config/sites)
+import { absStart } from './absence.js?v=20261206a';   // تاب «الغياب» (تقرير الغياب — 6-12)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
 const TY = { sick: "مرضي", leave: "إجازة", resign: "استقالة" };
@@ -695,6 +696,7 @@ onAuthStateChanged(auth, async user => {
   if (VIEW) { document.querySelectorAll(".no-view").forEach(el => el.classList.add("hidden")); document.querySelector("#app h1").textContent = "الحالات"; }
   $("who").textContent = role === "admin" ? "ادمن" : user.email; $("app").classList.remove("hidden");
   wqStart(role, user.uid);
+  absStart({ role, uid: user.uid, scoped: SCOPED, view: VIEW });
   let last = "cases:sick"; try { last = localStorage.getItem(TAB_KEY) || "cases:sick"; } catch (e) {}
   showTab(last);
   const onErr = err => show($("msg"), "err", "مش قادر أقرا الحالات: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : err.message));

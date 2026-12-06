@@ -146,6 +146,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       <button class="tab" role="tab" data-tab="cases" data-ty="leave" aria-selected="false">إجازات <span class="tab-n" id="tn-leave"></span></button>
       <button class="tab" role="tab" data-tab="cases" data-ty="resign" aria-selected="false">استقالات <span class="tab-n" id="tn-resign"></span></button>
       <button class="tab" role="tab" data-tab="force" aria-selected="false">طلبات القوة <span class="tab-n" id="tn-force"></span></button>
+      <button class="tab" role="tab" data-tab="absence" aria-selected="false">الغياب <span class="tab-n" id="tn-abs"></span></button>
       <button class="tab no-view" role="tab" data-tab="client" aria-selected="false" id="tab-client">مرحلة العميل <span class="tab-n" id="tn-client"></span></button>
       <button class="tab no-view" role="tab" data-tab="excel" aria-selected="false">رفع من إكسيل</button>
       <button class="tab no-view" role="tab" data-tab="rejected" aria-selected="false">تصدير المرفوض</button>
@@ -179,6 +180,20 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       <div class="msg" id="wq-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       <div id="wq-list"></div>
     </details>
+    </section>
+    <section data-panel="absence" class="hidden">
+    <!-- ===== تقرير الغياب (absence.js): 5 أيام ورا بعض = إنذار أول، 10 = إنذار تاني ومقترح فصل ===== -->
+    <details class="card fold" open>
+      <summary><h2>الغياب <span class="muted" id="abs-count" style="font-size:13px;font-weight:400;"></span></h2></summary>
+      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">السيرفر بيحسب كل يوم الساعة 9 الصبح من كشوف الحضور: أي عامل أساسي غاب 5 أيام ورا بعض بيظهر هنا للإنذار الأول، و10 أيام للإنذار التاني ومقترح فصل. الجمعة والراحة والعطلة الرسمية والتوقف مابيتحسبوش ومابيقطعوش العدّ، والحضور أو الإجازة أو المرضي بيقطعوه. اليوم اللي كشفه لسه ماترفعش مابيتحسبش. العدّ من 1-12-2026.</p>
+        <p class="muted" style="margin-bottom:8px;">«اطبع الإنذار» بيسجّل إنه اتطبع وبيطلّع ورقة الإنذار. «سجّل مشي» بيعمل خروج بسبب «انقطاع» وآخر يوم شغل = آخر يوم حضور. «مش غياب» بسبب، والحالة بتختفي لحد ما يغيب تاني. البوابة مابتفصلش حد لوحدها.</p></details>
+      <div class="row">
+        <label class="f">العرض<select id="abs-f"><option value="open">المفتوح</option><option value="warned">اتطبعله إنذار</option><option value="closed">اتقفل</option><option value="all">الكل</option></select></label>
+        <label class="f">بحث<input id="abs-q" placeholder="الاسم أو الكود أو الموقع"></label>
+      </div>
+      <div class="msg" id="abs-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
+    </details>
+    <div class="grid" id="abs-list"></div>
     </section>
     <section data-panel="client" class="hidden">
     <details class="card fold no-view" id="client-card" open>
@@ -244,6 +259,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261203e"></script>
+<script type="module" src="page-hr.js?v=20261206a"></script>
 </body>
 </html>
