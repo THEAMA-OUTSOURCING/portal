@@ -1,7 +1,7 @@
 // page-plan.js — سكريبت صفحة plan.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
-import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261124e';
+import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261209a';
 import { planDetail } from './plan.js?v=20261203a';
 import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح (الخطوة 6)
 import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261203a';

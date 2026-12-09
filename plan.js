@@ -1,7 +1,7 @@
 // plan.js — حساب «المطلوب لوظيفة في موقع في يوم» في مكان واحد (الخطوة 5أ، 3-12). من غير Firebase (يتجرب في node).
 // الحضور والتقارير والعهد والرفع وداشبورد الاحتياج كلهم بيحسبوا من هنا (shared.js بيعيد تصدير planBySite).
 // ونسخة الإيميل اليومي (daily_report.py _plan_loader) ليها اختبار مشترك بيتأكد إنها بتطلّع نفس الأرقام.
-import { FIXED_PLAN_JOBS } from './sites.js?v=20261203d';
+import { FIXED_PLAN_JOBS } from './sites.js?v=20261209a';
 
 const pnorm = s => String(s ?? "").replace(/\s+/g, " ").trim();
 const pkey = s => pnorm(s).toLowerCase();

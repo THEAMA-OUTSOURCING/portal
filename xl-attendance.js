@@ -2,7 +2,7 @@
 // كل parser بيرجّع { company, days: { "<site>__<yyyy-mm-dd>": { site, date, entries: { code: {...} } } }, issues: [...] }
 // الحالة s: P حاضر، A غايب، L إجازة/مرضي/راحة/توقف (مش حاضر ومش غايب). c = الرمز زي ما هو في الشيت.
 
-import { sitesOf, FIXED_PLAN_LINES, FIXED_PLAN_JOBS } from './sites.js?v=20261203d';
+import { sitesOf, siteByCode, FIXED_PLAN_LINES, FIXED_PLAN_JOBS } from './sites.js?v=20261209a';
 
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -139,7 +139,7 @@ export function parseChipsy(wb, XLSX) {
 }
 
 // ===== الإمداد: ملف Deployment attendance — شيت لكل شهر، أيام 1..31، بتوعنا وظيفتهم فيها Theama =====
-const EMDAD_LOC = { AM: "العامرية امداد", OCT: "اكتوبر امداد", NC: "مدينة نصر امداد", TNT: "طنطا امداد" };   // MN مش تبعنا
+// الموقع من عمود الموقع في الملف: كود الموقع (client_code) في إعدادات المواقع — AM / OCT / NC / TNT (و MN مش تبعنا)
 const AR_MONTHS = ["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"];
 export function emdadMonths(wb) { return wb.SheetNames.filter(n => AR_MONTHS.includes(arNorm(n))); }
 export function parseEmdad(wb, XLSX, sheetName, year) {
@@ -158,8 +158,9 @@ export function parseEmdad(wb, XLSX, sheetName, year) {
   for (const r of rows.slice(hi + 1)) {
     if (!r || r[0] == null || !clean(r[1])) continue;
     const job = clean(r[2]), loc = clean(r[3]).toUpperCase();
-    if (!/theama/i.test(job) || !EMDAD_LOC[loc]) { out.ignored++; continue; }  // شركات تانية أو فرع مش تبعنا
-    const site = EMDAD_LOC[loc], gp = clean(r[0]).replace(/\.0$/, ""), nid = nidOf(gp);
+    const site = siteByCode("emdad", loc);
+    if (!/theama/i.test(job) || !site) { out.ignored++; continue; }  // شركات تانية أو فرع مش تبعنا
+    const gp = clean(r[0]).replace(/\.0$/, ""), nid = nidOf(gp);
     out.workers++;
     days.forEach((dn, i) => {
       if (!dn) return;

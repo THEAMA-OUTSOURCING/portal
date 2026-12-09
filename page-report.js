@@ -1,10 +1,10 @@
 // page-report.js — سكريبت صفحة report.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { printOrder } from './sheet.js?v=20261203a';
-import { sitesOf, sitePeriod, groupsOf } from './sites.js?v=20261203d';
+import { sitesOf, sitePeriod, groupsOf, STOP_SITES } from './sites.js?v=20261209a';
 import { sitePlan } from './plan.js?v=20261203a';
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
-import { jobLabel } from './xl-attendance.js?v=20261206a';
+import { jobLabel } from './xl-attendance.js?v=20261209a';
 
 // مواقع الساعات: الإضافي النهاري والليلي (بالدقايق) على خانة اليوم — والوقت اللي محتاج مراجعة بيتعلّم ومايتحسبش
 const TB_TIP = "الوقت محتاج مراجعة — اليوم ده مش محسوب في الإضافي";
@@ -722,7 +722,8 @@ let qT = null;
 $("a-q").oninput = () => { clearTimeout(qT); qT = setTimeout(renderQ, 200); };
 $("a-qres").onclick = e => { const v = e.target.dataset.view; if (v !== undefined) $("a-list").onclick({ target: e.target }); };
 // مصنع العامرية وطنطا مصنع: المحاسب عنده «توقف» (ق) جنب حاضر وغايب، ويقدر يضيف عامل القراءة نسيته أو ماشافتهوش
-const STOP3 = ["مصنع العامرية", "طنطا مصنع"];
+// المواقع دي من إعدادات المواقع (stop في config/sites — مصنع العامرية وطنطا مصنع)
+const STOP3 = STOP_SITES;
 const isQ = e => e.s === "L" && e.c === "ق";
 const isH = e => e.s === "L" && e.c === "ط";   // عطلة رسمية ومحضرش
 const stOf = e => isQ(e) ? "Q" : isH(e) ? "H" : e.s;
