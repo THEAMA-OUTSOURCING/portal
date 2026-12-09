@@ -698,6 +698,9 @@ onAuthStateChanged(auth, async user => {
   wqStart(role, user.uid);
   absStart({ role, uid: user.uid, scoped: SCOPED, view: VIEW });
   let last = "cases:sick"; try { last = localStorage.getItem(TAB_KEY) || "cases:sick"; } catch (e) {}
+  // لينك من الإيميل اليومي (مثلاً hr.html?tab=absence): يفتح التاب ده بدل آخر تاب. showTab بترجع للمرضي لو التاب مخفي للحساب
+  const want = new URLSearchParams(location.search).get("tab");
+  if (want && [...document.querySelectorAll(".tab")].some(t => t.dataset.key === want)) last = want;
   showTab(last);
   const onErr = err => show($("msg"), "err", "مش قادر أقرا الحالات: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : err.message));
   const fill = (map, snap) => { map.clear(); snap.forEach(d => map.set(d.id, { id: d.id, ...d.data() })); };

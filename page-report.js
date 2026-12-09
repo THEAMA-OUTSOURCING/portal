@@ -70,8 +70,16 @@ onAuthStateChanged(auth, async user => {
   const yday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   $("fp-from").value = ymd(new Date(yday.getFullYear(), yday.getMonth(), 1)); $("fp-to").value = ymd(yday);
   $("app").classList.remove("hidden");
+  openUrlTab();
   loadHolidays();
 });
+// لينك من الإيميل اليومي (مثلاً ?tab=approve): يفتح التاب ده لو ظاهر للحساب، وإلا الصفحة بتفتح عادي
+function openUrlTab() {
+  const want = new URLSearchParams(location.search).get("tab");
+  const t = want && [...document.querySelectorAll(".tab")].find(x => x.dataset.tab === want && !x.classList.contains("hidden"));
+  if (t) t.click();
+}
+
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   document.querySelectorAll("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== t.dataset.tab));

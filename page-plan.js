@@ -75,6 +75,7 @@ onAuthStateChanged(auth, async user => {
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", role !== "admin"));
   $("who").textContent = role === "admin" ? "ادمن" : (user.email || "") + " — " + ({ hr: "HR", accountant: "محاسب", viewer: "مشاهد (عرض بس)" }[role]);
   $("app").classList.remove("hidden");
+  openUrlTab();
   await loadAll();
   if (role === "admin") { await loadAdminConfig(); initAccounts(); loadJobCodes(); }
   initWorkers();
@@ -84,6 +85,12 @@ onAuthStateChanged(auth, async user => {
 });
 
 // ===== التبويبات =====
+// لينك من الإيميل اليومي (مثلاً ?tab=approve): يفتح التاب ده لو ظاهر للحساب، وإلا الصفحة بتفتح عادي
+function openUrlTab() {
+  const want = new URLSearchParams(location.search).get("tab");
+  const t = want && [...document.querySelectorAll(".tab")].find(x => x.dataset.tab === want && !x.classList.contains("hidden"));
+  if (t) t.click();
+}
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   document.querySelectorAll("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== t.dataset.tab));
