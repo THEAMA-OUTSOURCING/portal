@@ -344,21 +344,26 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <div class="msg" id="bl-msg" role="status" aria-live="polite"></div>
         <div class="tbl"><table><thead><tr><th>الاسم</th><th>الرقم القومي</th><th>السبب</th><th>بواسطة</th><th></th></tr></thead><tbody id="bl-list"></tbody></table></div></details>
       </div>
-      <div class="card admin-only">
-        <h2>إضافة كابتن سويفل جديد</h2>
-        <p class="muted" style="margin-bottom:8px;">لسواق سويفل الجديد بس: الموقع والوظيفة «كابتن سائق سويفل» والنوع أساسي. الطلب بيروح للـ HR في «اعتماد الحالات ← طلبات القوة»، والكود بيطلع بعد ما الـ HR يعتمده (ولو كان شغال قبل كده بيرجع بكوده القديم).</p>
+      <div class="card hidden" id="nw-card">
+        <h2>إضافة عامل جديد — سويفل / الشرقية</h2>
+        <div class="row" style="margin-bottom:6px;"><label>الشركة <select id="sw-co" aria-label="الشركة"><option value="swvl">سويفل</option><option value="sharqia">الشرقية</option></select></label></div>
+        <p class="muted" id="sw-help" style="margin-bottom:8px;"></p>
         <div class="row" id="sw-form">
+          <input id="sw-pc" class="sh-only hidden" aria-label="كود الشرقية" placeholder="كود الشرقية" dir="ltr" inputmode="numeric" maxlength="5" style="width:110px">
           <input id="sw-name" aria-label="الاسم رباعي" placeholder="الاسم رباعي" style="width:240px">
           <input id="sw-nid" aria-label="الرقم القومي" placeholder="الرقم القومي" dir="ltr" style="width:170px">
           <input id="sw-phone" aria-label="التليفون" placeholder="التليفون" dir="ltr" style="width:140px">
+          <select id="sw-job" class="sh-only hidden" aria-label="الوظيفة"></select>
+          <input id="sw-loc" class="sh-only hidden" aria-label="المكان" placeholder="المكان (توينز 4، الجمارك…)" list="sw-locs" style="width:170px">
+          <datalist id="sw-locs"></datalist>
           <label>أول يوم شغل<input type="date" id="sw-day"></label>
           <button class="btn" id="sw-add">ابعت للـ HR</button>
         </div>
         <div class="msg" id="sw-msg" role="status" aria-live="polite"></div>
-        <p class="muted" style="margin:10px 0 6px;">أو ارفع شيت فيه كذا كابتن: أعمدة <b>الاسم</b> و<b>رقم البطاقة</b> (أو الرقم القومي) و<b>رقم الهاتف</b> و<b>بداية عمل</b>. هتشوفهم قبل الإرسال، وكل واحد بيروح طلب لوحده للـ HR.</p>
-        <input type="file" id="sw-file" aria-label="شيت كباتن سويفل" accept=".xlsx,.xls">
+        <p class="muted" id="sw-fhelp" style="margin:10px 0 6px;"></p>
+        <input type="file" id="sw-file" aria-label="شيت العمال الجداد" accept=".xlsx,.xls">
         <div class="hidden" id="sw-prev">
-          <div class="tbl" style="margin-top:10px;"><table><thead><tr><th>سطر</th><th>الاسم</th><th>الرقم القومي</th><th>التليفون</th><th>أول يوم</th><th>الحالة</th></tr></thead><tbody id="sw-list"></tbody></table></div>
+          <div class="tbl" style="margin-top:10px;"><table><thead id="sw-head"></thead><tbody id="sw-list"></tbody></table></div>
           <div class="row" style="margin-top:10px;"><button class="btn" id="sw-send">ابعت السليم للـ HR</button><button class="btn sec" id="sw-cancel">إلغاء</button></div>
         </div>
       </div>
@@ -485,6 +490,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261209b"></script>
+<script type="module" src="page-plan.js?v=20261210a"></script>
 </body>
 </html>

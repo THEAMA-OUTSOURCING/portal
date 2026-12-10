@@ -3,7 +3,7 @@ import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetc
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261209a';
 import { planDetail } from './plan.js?v=20261203a';
-import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح (الخطوة 6)
+import * as FORCE from './force.js?v=20261210a';   // طلبات القوة: بناء الطلب + الطلب المفتوح (الخطوة 6)
 import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261203a';
 
 
@@ -73,6 +73,9 @@ onAuthStateChanged(auth, async user => {
   W_SITES = S.scoped ? SUP_SITES.filter(s => S.scoped.includes(s)) : [...SUP_SITES, SHARQIA_SITE];   // من جديد مع كل دخول (لو حساب تاني دخل من نفس الصفحة)
   document.body.classList.toggle("view-only", role === "viewer");
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", role !== "admin"));
+  // إضافة عامل جديد (سويفل / الشرقية): الأدمن و HR كل الفروع (عمال-الشرقية-الجداد 10-12)
+  $("nw-card")?.classList.toggle("hidden", !(role === "admin" || (role === "hr" && !S.scoped)));
+  if (role === "admin" || (role === "hr" && !S.scoped)) swMode();
   $("who").textContent = role === "admin" ? "ادمن" : (user.email || "") + " — " + ({ hr: "HR", accountant: "محاسب", viewer: "مشاهد (عرض بس)" }[role]);
   $("app").classList.remove("hidden");
   openUrlTab();
@@ -1404,38 +1407,120 @@ $("w-save")?.addEventListener("click", async () => {
   } catch (err) { show($("w-msg"), "err", "ماتحفظش: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده." : err.message)); }
   $("w-save").disabled = false;
 });
-// ===== إضافة كابتن سويفل (الأدمن بس) =====
-// سويفل مالهاش مشرف يضيف من الكشف: الأدمن بيبعت طلب إضافة والـ HR يعتمده، والسيرفر (record_events.py) بيطلّع الكود
-// والشركة من الموقع (سويفل). مفيش عامل مؤقت في new_workers — سويفل مالهاش كشف ولا حضور على البوابة.
+// ===== إضافة عامل جديد — سويفل / الشرقية (الأدمن و HR كل الفروع) =====
+// سويفل مالهاش مشرف يضيف من الكشف: الطلب من هنا، والسيرفر (record_events.py) بيطلّع الكود والشركة من الموقع (سويفل).
+// الشرقية (عمال-الشرقية-الجداد — قرارات محمود 10-12): كود الشرقية + الاسم + الرقم القومي + التليفون + أول يوم + الوظيفة
+// (من قايمة الشرقية) + المكان. لو الكود عليه طلب مستني جاي من رفع الحضور ← الطلب نفسه بيتملي، وإلا طلب جديد (س1، س10).
+// طلب الـ HR بيتعتمد على طول (س3)، وطلب الأدمن بيستنى الـ HR (س2 — والـ Rules بترفض إن الأدمن يعتمد طلب هو باعته).
+// السطر الغلط مايتبعتش وسببه جنبه (س4)، والكود المتاخد على عامل تاني بيترفض (س11 — والسيرفر بيتأكد تاني).
 const SWVL_SITE = "كابتن سائق سويفل";
+const SH = FORCE.SHARQIA_BRANCH;
 if ($("sw-day")) $("sw-day").value = today();
-// فحص كابتن واحد (الفورمة والشيت): بيرجّع {name, nid, phone, day, bad}
-function swRow(name, nidIn, phoneIn, day) {
+const swCo = () => $("sw-co")?.value === "sharqia" ? "sharqia" : "swvl";
+const swHR = () => S.role === "hr";
+function swMode() {
+  const sh = swCo() === "sharqia", hr = swHR();
+  document.querySelectorAll("#nw-card .sh-only").forEach(el => el.classList.toggle("hidden", !sh));
+  $("sw-help").textContent = (sh
+    ? "لعامل الشرقية الجديد (الشرقية 2): كود الشرقية والوظيفة والمكان إجباري. لو الكود عليه طلب من رفع الحضور، الطلب ده نفسه بيتملي من هنا."
+    : "لسواق سويفل الجديد بس: الموقع والوظيفة «كابتن سائق سويفل» والنوع أساسي.")
+    + (hr ? " من حسابك الطلب بيتعتمد على طول، والكود بيطلع في «أكواد جديدة» (ولو كان شغال قبل كده بيرجع بكوده القديم)."
+      : " الطلب بيروح للـ HR في «اعتماد الحالات ← طلبات القوة»، والكود بيطلع بعد ما الـ HR يعتمده (ولو كان شغال قبل كده بيرجع بكوده القديم).");
+  $("sw-fhelp").innerHTML = sh
+    ? "أو ارفع شيت فيه كذا عامل: أعمدة <b>كود الشرقية</b> و<b>الاسم</b> و<b>الرقم القومي</b> و<b>التليفون</b> و<b>أول يوم شغل</b> و<b>الوظيفة</b> و<b>المكان</b>. هتشوفهم قبل الإرسال."
+    : "أو ارفع شيت فيه كذا كابتن: أعمدة <b>الاسم</b> و<b>رقم البطاقة</b> (أو الرقم القومي) و<b>رقم الهاتف</b> و<b>بداية عمل</b>. هتشوفهم قبل الإرسال، وكل واحد بيروح طلب لوحده.";
+  $("sw-add").textContent = hr ? "اعتمد" : "ابعت للـ HR";
+  $("sw-send").textContent = hr ? "اعتمد السليم" : "ابعت السليم للـ HR";
+  if (sh) { if (!$("sw-job").options.length) $("sw-job").innerHTML = jobOptions(SH, ""); swLocs(); }
+  SWX.rows = []; $("sw-prev").classList.add("hidden"); $("sw-file").value = ""; hide($("sw-msg"));
+}
+// قايمة الأماكن للاختيار: من تابة Employees في شيت Drive (sharqia_map/codes) — مرة واحدة
+let SW_LOCS = null;
+async function swLocs() {
+  if (SW_LOCS) return;
+  SW_LOCS = [];
+  try {
+    const m = (await getDoc(doc(db, "sharqia_map", "codes"))).data()?.codes || {};
+    SW_LOCS = [...new Set(Object.values(m).map(x => norm(x?.loc)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
+  } catch (er) {}
+  $("sw-locs").innerHTML = SW_LOCS.map(l => `<option value="${esc(l)}">`).join("");
+}
+// الأكواد اللي في كشف الشرقية (الشرقية 2 الشغالين): كود الشرقية ← { tcode, nid } — عشان الكود المتاخد يبان قبل الإرسال
+async function swRoster() {
+  try { const r = await getDoc(doc(db, "rosters", SH)); const out = {};
+    (r.exists() ? r.data().workers || [] : []).forEach(w => { if (FORCE.sharqiaPcOk(w.code)) out[String(w.code)] = { tcode: w.tcode || "", nid: String(w.nid || "") }; });
+    return out; } catch (er) { return {}; }
+}
+// فحص سطر واحد (الفورمة والشيت): بيرجّع {name, nid, phone, day, pc, job, loc, bad}
+function swRow(name, nidIn, phoneIn, day, pcIn, jobIn, locIn) {
   name = norm(name); const nid = enDigits(nidIn).replace(/\D/g, "");
   let phone = enDigits(phoneIn).replace(/\D/g, ""); if (phone.length === 10 && phone[0] === "1") phone = "0" + phone;
-  const bad = nameParts(name) < 4 ? "الاسم لازم رباعي على الأقل" : nidCheck(nid) || (!/^01[0125][0-9]{8}$/.test(phone) ? "التليفون لازم 11 رقم ويبدأ بـ 010 / 011 / 012 / 015" : "")
-    || (!/^20\d{2}-\d{2}-\d{2}$/.test(day) ? "أول يوم شغل فاضي أو غلط" : "");
-  return { name, nid, phone, day, bad };
+  const sh = swCo() === "sharqia", pc = sh ? enDigits(norm(pcIn)).replace(/\D/g, "") : "", job = sh ? norm(jobIn) : SWVL_SITE, loc = sh ? norm(locIn) : SWVL_SITE;
+  const bad = (sh && !FORCE.sharqiaPcOk(pc) ? "كود الشرقية لازم 5 أرقام ويبدأ بـ 4" : "")
+    || (nameParts(name) < 4 ? "الاسم لازم رباعي على الأقل" : nidCheck(nid) || (!/^01[0125][0-9]{8}$/.test(phone) ? "التليفون لازم 11 رقم ويبدأ بـ 010 / 011 / 012 / 015" : "")
+    || (!/^20\d{2}-\d{2}-\d{2}$/.test(day) ? "أول يوم شغل فاضي أو غلط" : ""))
+    || (sh && !jobOk(SH, job) ? `الوظيفة «${job || "فاضية"}» مش من قايمة وظايف الشرقية` : "")
+    || (sh && !loc ? "المكان فاضي" : "") || (sh && loc.length > 60 ? "المكان أطول من 60 حرف" : "");
+  return { name, nid, phone, day, pc, job, loc, bad };
 }
-// طلبات إضافة لسه مفتوحة بنفس الرقم القومي (أي موقع): مابتتبعتش تاني (force.js)
-const swOpenHire = nid => FORCE.openHire(FDB, nid, S.scoped);
-const swEvent = r => FORCE.hireEvent(actor(), { branch: SWVL_SITE, name: r.name, nid: r.nid, phone: r.phone, job: SWVL_SITE, type: "اساسي", first_day: r.day });
 const swErr = err => err.code === "permission-denied" ? "مش مسموح (يمكن الرقم القومي في البلاك ليست، أو القواعد الجديدة لسه ماتنشرتش)." : err.message;
+// الطلب اللي هيتملي أو المشكلة: بالرقم القومي (أي موقع) وبكود الشرقية. hires = FORCE.sharqiaHires، roster = swRoster
+async function swCheck(r, hires, roster) {
+  if (r.bad) return;
+  const open = await FORCE.openHire(FDB, r.nid, S.scoped);
+  if (r.pc) {
+    const inRec = roster[r.pc];
+    if (inRec && inRec.nid !== r.nid) { r.bad = `كود الشرقية ده على ${inRec.tcode || "عامل تاني"} في السجل`; return; }
+    if (inRec) { r.bad = `شغال فعلاً بكود ${inRec.tcode || r.pc}`; return; }
+    const list = hires[r.pc] || [];
+    const done = list.find(e => e.status === "done" || e.status === "approved");
+    if (done) { r.bad = done.status === "done" ? `اتكوّد خلاص (${done.code || ""})` : "اتعتمد ولسه بيتنفذ"; return; }
+    const tgt = list.find(e => e.status === "pending" || e.status === "error");
+    if (tgt && (!open || open.id === tgt.id)) {
+      r.target = tgt;
+      if (tgt.first_day && tgt.first_day < r.day) r.warn = `فيه حضور من ${dTxt(tgt.first_day)} (قبل أول يوم ده)`;
+      return;
+    }
+    if (tgt) { r.bad = `كود الشرقية عليه طلب مستني لعامل برقم قومي تاني (${tgt.nid || "من غير رقم"}) — صلّحه من «طلبات القوة»`; return; }
+  }
+  if (open) r.bad = `الرقم القومي ده عليه طلب إضافة لسه مفتوح (${open.site || open.branch})`;
+}
+// إرسال سطر: يملا طلب الحضور (لو فيه) أو طلب جديد. الـ HR: بيتعتمد على طول. بيرجّع true لو اتعتمد
+async function swSend(r) {
+  const u = auth.currentUser, hr = swHR();
+  const dec = hr ? { status: "approved", decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp() } : { status: "pending" };
+  if (r.target) {
+    await updateDoc(doc(db, "worker_events", r.target.id), { name: r.name, nid: r.nid, phone: r.phone, job: r.job, first_day: r.day, site: r.loc, type: "اساسي", ...dec });
+    return hr;
+  }
+  const sh = swCo() === "sharqia";
+  const ref = await addDoc(collection(db, "worker_events"), FORCE.hireEvent(actor(), sh
+    ? { branch: SH, site: r.loc, name: r.name, nid: r.nid, phone: r.phone, job: r.job, type: "اساسي", first_day: r.day, portal_code: r.pc }
+    : { branch: SWVL_SITE, name: r.name, nid: r.nid, phone: r.phone, job: SWVL_SITE, type: "اساسي", first_day: r.day }));
+  if (hr) await updateDoc(ref, dec);
+  return hr;
+}
+const swDone = (n, filled, hr) => hr ? `تم الاعتماد${n > 1 ? ` (${fmt(n)})` : ""} — الكود هيطلع خلال ثواني في «أكواد جديدة».` + (filled ? ` (${fmt(filled)} منهم كان عليهم طلب من رفع الحضور واتملى.)` : "")
+  : `اتبعت للـ HR${n > 1 ? ` (${fmt(n)})` : ""} — هيظهر في «اعتماد الحالات ← طلبات القوة».` + (filled ? ` (${fmt(filled)} منهم اتملى طلبهم اللي من رفع الحضور.)` : "");
+$("sw-co")?.addEventListener("change", swMode);
 $("sw-add")?.addEventListener("click", async () => {
-  const r = swRow($("sw-name").value, $("sw-nid").value, $("sw-phone").value, $("sw-day").value);
+  const sh = swCo() === "sharqia";
+  const r = swRow($("sw-name").value, $("sw-nid").value, $("sw-phone").value, $("sw-day").value, $("sw-pc").value, $("sw-job").value, $("sw-loc").value);
   if (r.bad) return show($("sw-msg"), "err", r.bad + ".");
   $("sw-add").disabled = true;
   try {
-    const open = await swOpenHire(r.nid);
-    if (open) return show($("sw-msg"), "err", `الرقم القومي ده عليه طلب إضافة لسه مفتوح (${open.site || open.branch}).`);
-    if (!await ask(`تبعت طلب إضافة كابتن سويفل للـ HR؟\n${r.name}\n${r.nid} — ${r.phone}\nأول يوم: ${r.day}`, { ok: "ابعت" })) return;
-    await addDoc(collection(db, "worker_events"), swEvent(r));
-    ["sw-name", "sw-nid", "sw-phone"].forEach(id => $(id).value = "");
-    show($("sw-msg"), "ok", "اتبعت للـ HR — هيظهر في «اعتماد الحالات ← طلبات القوة»، والكود بعد الاعتماد في «أكواد جديدة».");
+    await swCheck(r, sh ? await FORCE.sharqiaHires(FDB) : {}, sh ? await swRoster() : {});
+    if (r.bad) return show($("sw-msg"), "err", r.bad + ".");
+    const what = sh ? `عامل الشرقية ${r.pc}` : "كابتن سويفل";
+    if (!await ask(`${swHR() ? "تعتمد" : "تبعت للـ HR"} ${what}؟\n${r.name}\n${r.nid} — ${r.phone}\nأول يوم: ${r.day}` + (sh ? `\n${r.job} — ${r.loc}` : "")
+      + (r.target ? "\n(عليه طلب من رفع الحضور — الطلب ده هيتملي)" : "") + (r.warn ? "\n⚠ " + r.warn : ""), { ok: swHR() ? "اعتمد" : "ابعت" })) return;
+    const hr = await swSend(r);
+    ["sw-name", "sw-nid", "sw-phone", "sw-pc", "sw-loc"].forEach(id => $(id).value = "");
+    show($("sw-msg"), "ok", swDone(1, r.target ? 1 : 0, hr));
   } catch (err) { show($("sw-msg"), "err", "ماتبعتش: " + swErr(err)); }
   finally { $("sw-add").disabled = false; }
 });
-// شيت كباتن: نفس فحص الفورمة لكل سطر، والسليم بس بيتبعت (كل واحد طلب لوحده)
+// شيت: نفس فحص الفورمة لكل سطر، والسليم بس بيتبعت (كل واحد طلب لوحده)
 const SWX = { rows: [] };
 const swDay = v => {
   // التاريخ رقم إكسيل (مش Date — الـ Date بتاع المكتبة بيرجع يوم لورا بفرق التوقيت)
@@ -1446,46 +1531,57 @@ const swDay = v => {
   return "";
 };
 function swRender() {
-  $("sw-list").innerHTML = SWX.rows.map(r => `<tr><td>${r.line}</td><td>${esc(r.name)}</td><td style="direction:ltr;text-align:right">${esc(r.nid)}</td>
-    <td style="direction:ltr;text-align:right">${esc(r.phone)}</td><td style="direction:ltr;text-align:right">${esc(r.day)}</td>
-    <td>${r.sent ? "<b>اتبعت</b>" : r.bad ? `<span class="c-s">${esc(r.bad)}</span>` : "جاهز"}</td></tr>`).join("");
+  const sh = SWX.co === "sharqia";
+  $("sw-head").innerHTML = `<tr><th>سطر</th>${sh ? "<th>كود الشرقية</th>" : ""}<th>الاسم</th><th>الرقم القومي</th><th>التليفون</th><th>أول يوم</th>${sh ? "<th>الوظيفة</th><th>المكان</th>" : ""}<th>الحالة</th></tr>`;
+  $("sw-list").innerHTML = SWX.rows.map(r => `<tr><td>${r.line}</td>${sh ? `<td dir="ltr">${esc(r.pc)}</td>` : ""}<td>${esc(r.name)}</td><td style="direction:ltr;text-align:right">${esc(r.nid)}</td>
+    <td style="direction:ltr;text-align:right">${esc(r.phone)}</td><td style="direction:ltr;text-align:right">${esc(r.day)}</td>${sh ? `<td>${esc(r.job)}</td><td>${esc(r.loc)}</td>` : ""}
+    <td>${r.sent ? `<b>${r.sent}</b>` : r.bad ? `<span class="c-s">${esc(r.bad)}</span>` : (r.target ? "جاهز — هيملا طلب رفع الحضور" : "جاهز") + (r.warn ? ` <span class="c-s">⚠ ${esc(r.warn)}</span>` : "")}</td></tr>`).join("");
 }
 $("sw-file")?.addEventListener("change", async e => {
-  hide($("sw-msg")); $("sw-prev").classList.add("hidden"); SWX.rows = [];
+  hide($("sw-msg")); $("sw-prev").classList.add("hidden"); SWX.rows = []; SWX.co = swCo();
   const f = e.target.files[0]; if (!f) return;
+  const sh = SWX.co === "sharqia";
   try {
     const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array" });
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: true });
-    const col = (r, ...names) => { const k = Object.keys(r).find(k => names.includes(norm(k))); return k === undefined ? "" : r[k]; };
-    const seen = new Set();
+    const key = k => norm(k).replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
+    const col = (r, ...names) => { const ns = names.map(key); const k = Object.keys(r).find(k => ns.includes(key(k))); return k === undefined ? "" : r[k]; };
+    const seen = new Set(), seenPc = new Set();
     rows.forEach((r, i) => {
-      const x = swRow(col(r, "الاسم"), String(col(r, "رقم البطاقة", "الرقم القومي", "الرقم القومى", "البطاقة")),
-        String(col(r, "رقم الهاتف", "التليفون", "الموبايل", "رقم التليفون")), swDay(col(r, "بداية عمل", "أول يوم شغل", "اول يوم شغل", "تاريخ التعيين")));
+      const x = swRow(col(r, "الاسم"), String(col(r, "رقم البطاقة", "الرقم القومي", "البطاقة")),
+        String(col(r, "رقم الهاتف", "التليفون", "الموبايل", "رقم التليفون")),
+        swDay(col(r, "بداية عمل", "أول يوم شغل", "اول يوم", "تاريخ التعيين", "تاريخ التعين")),
+        String(col(r, "كود الشرقية", "الكود", "كود", "رقم الموظف", "الرقم")), col(r, "الوظيفة"), col(r, "المكان", "الموقع", "القطاع / المكان"));
       if (!x.name && !x.nid) return;
-      if (!x.bad && seen.has(x.nid)) x.bad = "مكرر في الشيت";
-      seen.add(x.nid);
+      if (!x.bad && seen.has(x.nid)) x.bad = "الرقم القومي مكرر في الشيت";
+      if (!x.bad && sh && seenPc.has(x.pc)) x.bad = "كود الشرقية مكرر في الشيت";
+      seen.add(x.nid); if (x.pc) seenPc.add(x.pc);
       SWX.rows.push({ ...x, line: i + 2 });
     });
-    if (!SWX.rows.length) return show($("sw-msg"), "err", "الشيت فاضي أو الأعمدة مش موجودة (الاسم، رقم البطاقة، رقم الهاتف، بداية عمل).");
-    show($("sw-msg"), "info", "بيتأكد من الطلبات المفتوحة…");
-    for (const r of SWX.rows.filter(r => !r.bad)) { const o = await swOpenHire(r.nid); if (o) r.bad = `عليه طلب إضافة لسه مفتوح (${o.site || o.branch})`; }
-    const okN = SWX.rows.filter(r => !r.bad).length, badN = SWX.rows.length - okN;
+    if (!SWX.rows.length) return show($("sw-msg"), "err", sh ? "الشيت فاضي أو الأعمدة مش موجودة (كود الشرقية، الاسم، الرقم القومي، التليفون، أول يوم شغل، الوظيفة، المكان)."
+      : "الشيت فاضي أو الأعمدة مش موجودة (الاسم، رقم البطاقة، رقم الهاتف، بداية عمل).");
+    show($("sw-msg"), "info", "بيتأكد من الطلبات المفتوحة والسجل…");
+    const hires = sh ? await FORCE.sharqiaHires(FDB) : {}, roster = sh ? await swRoster() : {};
+    for (const r of SWX.rows) await swCheck(r, hires, roster);
+    const okN = SWX.rows.filter(r => !r.bad).length, badN = SWX.rows.length - okN, fill = SWX.rows.filter(r => !r.bad && r.target).length;
     swRender(); $("sw-prev").classList.remove("hidden");
-    show($("sw-msg"), badN ? "warn" : "info", `${fmt(okN)} جاهز للإرسال` + (badN ? ` و${fmt(badN)} فيهم مشكلة ومش هيتبعتوا (السبب في الجدول).` : "."));
+    show($("sw-msg"), badN ? "warn" : "info", `${fmt(okN)} جاهز` + (fill ? ` (منهم ${fmt(fill)} هيملوا طلبات رفع الحضور)` : "") + (badN ? ` و${fmt(badN)} فيهم مشكلة ومش هيتبعتوا (السبب في الجدول).` : "."));
   } catch (err) { show($("sw-msg"), "err", "مش قادر أقرا الملف: " + swErr(err)); }
 });
 $("sw-cancel")?.addEventListener("click", () => { SWX.rows = []; $("sw-prev").classList.add("hidden"); $("sw-file").value = ""; hide($("sw-msg")); });
 $("sw-send")?.addEventListener("click", async () => {
+  if (SWX.co !== swCo()) return show($("sw-msg"), "err", "غيّرت الشركة بعد ما قريت الشيت — ارفعه تاني.");
   const list = SWX.rows.filter(r => !r.bad && !r.sent); if (!list.length) return show($("sw-msg"), "info", "مفيش حد جاهز للإرسال.");
-  if (!await ask(`تبعت ${fmt(list.length)} كابتن سويفل للـ HR؟`, { ok: "ابعت" })) return;
-  $("sw-send").disabled = true; const fail = [];
+  const hr = swHR();
+  if (!await ask(`${hr ? "تعتمد" : "تبعت للـ HR"} ${fmt(list.length)} ${SWX.co === "sharqia" ? "عامل شرقية" : "كابتن سويفل"}؟`, { ok: hr ? "اعتمد" : "ابعت" })) return;
+  $("sw-send").disabled = true; const fail = []; let filled = 0;
   for (const r of list) {
-    try { await addDoc(collection(db, "worker_events"), swEvent(r)); r.sent = true; }
+    try { await swSend(r); r.sent = hr ? "تم الاعتماد" : "اتبعت"; if (r.target) filled++; }
     catch (err) { r.bad = "ماتبعتش: " + swErr(err); fail.push(r); }
   }
   swRender(); $("sw-send").disabled = false;
   const sent = list.length - fail.length;
-  show($("sw-msg"), fail.length ? "warn" : "ok", `اتبعت ${fmt(sent)} للـ HR — هيظهروا في «اعتماد الحالات ← طلبات القوة».` + (fail.length ? ` و${fmt(fail.length)} ماتبعتوش (السبب في الجدول).` : ""));
+  show($("sw-msg"), fail.length ? "warn" : "ok", (sent ? swDone(sent, filled, hr) : "") + (fail.length ? ` و${fmt(fail.length)} ماتبعتوش (السبب في الجدول).` : ""));
 });
 // رفع من إكسيل
 function nidCheck(nid) {

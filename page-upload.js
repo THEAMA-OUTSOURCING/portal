@@ -1,7 +1,7 @@
 // page-upload.js — سكريبت صفحة upload.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, db, auth, actorEmail, fetchPlanBase, planBySite, alignPlan, nearWorkers, sameName, ask, wireStaffLogin, esc, serverNow, serverClock, doc, getDoc, getDocs, addDoc, collection, query, where, writeBatch, serverTimestamp, updateDoc, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
-import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan, SITES, jobOn, pjFromRecord, sameJob } from './xl-attendance.js?v=20261209a';
-import * as FORCE from './force.js?v=20261206a';   // طلبات القوة (الخطوة 6)
+import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan, SITES, jobOn, pjFromRecord, sameJob } from './xl-attendance.js?v=20261210a';
+import * as FORCE from './force.js?v=20261210a';   // طلبات القوة (الخطوة 6)
 
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
@@ -57,6 +57,7 @@ async function run() {
     show($("f-msg"), "info", "بيقارن الأرقام القومية بالسجل...");
     await fixNids();
     await fromRecord();
+    if (S.type === "sharqia") await sharqiaNew();   // عمال الشرقية الجداد ← طلبات القوة (عمال-الشرقية-الجداد 10-12)
     S.trim = [];
     if (S.type === "chipsy") {
       // قسم مدخلين بيانات أبو صير من «ترتيب الكشف»، وبعدين الزيادة عن المخطط بتتشال من العدد
@@ -77,7 +78,7 @@ async function run() {
 // والنوع بتسميته هو («يومية شيبسي»). اللي مالوش كود في السجل بيفضل باسم الشيت (عامل جديد / مش متطابق).
 // الشرقية بكود البوابة (40..)، والباقي بكود T بعد fixNids. لازم قبل trimOverPlan (الزيادة عن المخطط بتشيل اليومية الأول).
 async function fromRecord() {
-  S.grp = {}; S.shG = ""; S.jobDiff = {};
+  S.grp = {}; S.shG = ""; S.jobDiff = {}; S.recPc = null;
   const recs = {}, put = x => { if (x.code) recs[x.code] = x; if (x.portal_code) recs["P" + x.portal_code] = x; };
   try {
     if (S.type === "sharqia") (await getDocs(query(collection(db, "workers"), where("company", "==", "الشرقية")))).forEach(d => put({ code: d.id, ...d.data() }));
@@ -87,6 +88,8 @@ async function fromRecord() {
         (await getDocs(query(collection(db, "workers"), where("site", "in", sites.slice(i, i + 30))))).forEach(d => put({ code: d.id, ...d.data() }));
     }
   } catch (er) { return; }   // مش قادر يقرا السجل: الاسم والنوع زي الشيت
+  // الشرقية: أكواد الشرقية اللي في السجل (أي حالة) — اللي مش فيهم عامل جديد (sharqiaNew)
+  if (S.type === "sharqia") S.recPc = new Set(Object.values(recs).map(r => String(r.portal_code || "").trim()).filter(Boolean));
   if (S.type === "sharqia") {
     Object.values(recs).forEach(r => { if (r.portal_code) S.grp[String(r.portal_code)] = r.group === "الشرقية 1" ? "1" : "2"; });
     S.shG = fileGroup(Object.values(S.res.days), S.grp);
@@ -116,12 +119,53 @@ async function fromRecord() {
     }
   }
 }
+// ===== الشرقية: العمال الجداد (عمال-الشرقية-الجداد — قرارات محمود 10-12) =====
+// كود شرقية مش في السجل وليه يوم حضور واحد على الأقل ← طلب إضافة لـ HR في «طلبات القوة» بكود الشرقية (س1).
+// الرقم القومي والاسم والوظيفة والمكان من تابة Employees في شيت Drive (sharqia_map/codes) لو الكود فيها (س9)، وإلا من الشيت.
+// أول يوم = «تاريخ التعين» في الشيت، ولو فاضي أول يوم حضور (س7). مفيش طلب تاني لنفس الكود لو عليه طلب مفتوح أو اتكوّد،
+// ولو آخر طلب اترفض: بس لو ليه حضور بعد يوم الرفض (س8). صفر حضور = مفيش طلب.
+// رقم قومي من Drive في البلاك ليست: الحضور مايترفعش ومايروحش لـ HR (زي شيبسي والإمداد).
+const FDB = { db, collection, query, where, getDocs, getDoc, doc, updateDoc, serverTimestamp };
+async function sharqiaNew() {
+  S.shOld = []; S.shErr = "";
+  if (!S.recPc) { S.shErr = "السجل ماتقراش — مش هعرف مين جديد، ومش هيتبعت طلبات إضافة."; return; }
+  const nw = {};
+  for (const d of Object.values(S.res.days)) for (const [k, e] of Object.entries(d.entries)) {
+    const c = String(e.code || k).trim(); if (S.recPc.has(c)) continue;
+    const x = nw[c] = nw[c] || { site: d.site, code: c, name: e.name || "", job: e.job || "", loc: e.loc || "", days: [], present: 0 };
+    if (e.s === "P") { x.present++; x.days.push(d.date); }
+  }
+  const cand = Object.values(nw).filter(x => x.present && FORCE.sharqiaPcOk(x.code));
+  if (!cand.length) return;
+  let map = {}, hires = {};
+  try { map = (await getDoc(doc(db, "sharqia_map", "codes"))).data()?.codes || {}; } catch (er) {}
+  try { hires = await FORCE.sharqiaHires(FDB); }
+  catch (er) { S.shErr = "مش قادر أقرا طلبات القوة بتاعة الشرقية — مش هيتبعت طلبات إضافة (عشان مايتكررش): " + er.message; return; }
+  for (const x of cand) {
+    x.days.sort();
+    const dec = FORCE.sharqiaHireDecision(hires[x.code], x.days);
+    if (!dec.send) { S.shOld.push({ ...x, open: dec.open }); continue; }
+    const dm = map[x.code] || {}, nid = /^[23]\d{13}$/.test(String(dm.nid || "")) ? String(dm.nid) : "";
+    if (nid) {
+      let bl = null;
+      try { const b = await getDoc(doc(db, "blacklist_info", nid)); if (b.exists()) bl = b.data().reason || "بلاك ليست";
+        else if ((await getDoc(doc(db, "blacklist", nid))).exists()) bl = "بلاك ليست"; } catch (er) {}
+      if (bl) {
+        Object.values(S.res.days).forEach(d => { delete d.entries[x.code]; });
+        S.banned.push({ site: x.site, name: dm.name || x.name, nid, reason: bl, old: "كود الشرقية " + x.code, days: x.days.length, present: x.present });
+        continue;
+      }
+    }
+    S.newbies["P" + x.code] = { sharqia: true, site: x.site, code: x.code, name: dm.name || x.name, nid, job: dm.job || x.job, loc: dm.loc || x.loc,
+      days: x.days, first: x.days[0], day1: S.res.hire?.[x.code] || x.days[0], present: x.present, drive: !!dm.name };
+  }
+}
 // المصدر الوحيد للرقم القومي والكود = السجل الموحد (workers)، مش شيت العميل.
 // 1) رقم قومي موجود في السجل → ياخد الكود من السجل.
 // 2) رقم قومي مختلف في رقم أو اتنين عن عامل بنفس الاسم في نفس الموقع → ياخد رقم السجل (حصل في الإمداد أكتوبر 2026).
 // 3) الرقم في الشيت مش رقم قومي (مثلاً GPID بيبسي للمنسقين) → يدوّر بالاسم في نفس الموقع؛ واحد بس = ياخد رقمه، غير كده الصف مايتحفظش.
 async function fixNids() {
-  S.fixes = []; S.missing = []; S.banned = []; S.newbies = {}; S.bl = {};
+  S.fixes = []; S.missing = []; S.banned = []; S.newbies = {}; S.bl = {}; S.shOld = []; S.shErr = "";
   if (S.type === "sharqia") return;   // الشرقية بالكود مش بالرقم القومي
   const sites = [...new Set(Object.values(S.res.days).map(d => d.site))], ws = {};
   sites.forEach(s => ws[s] = []);
@@ -249,7 +293,8 @@ function renderPreview() {
     <td class="num">${Math.round(x.p / x.days)}</td><td class="num">${Math.round(x.a / x.days)}</td><td class="num">${x.l}</td></tr>`).join("")
     : `<tr><td colspan="8" class="muted">مفيش أيام في الفترة دي.</td></tr>`;
   const iss = S.res.issues, fx = S.fixes || [], ms = S.missing || [];
-  const bn = S.banned || [], nw = Object.values(S.newbies || {}).filter(x => x.present);
+  const bn = S.banned || [], nwAll = Object.values(S.newbies || {}).filter(x => x.present);
+  const nw = nwAll.filter(x => !x.sharqia), nsh = nwAll.filter(x => x.sharqia), sho = S.shOld || [];
   const a0 = $("p-from").value, b0 = $("p-to").value, jd = Object.values(S.jobDiff || {}).filter(f => f.last >= a0 && f.first <= b0).sort((x, y) => x.site.localeCompare(y.site) || x.name.localeCompare(y.name));
   $("p-issues").innerHTML = (bn.length ? `<div class="msg show err" style="display:block;margin-top:8px;">${bn.length === 1 ? "عامل واحد في البلاك ليست — حضوره مش هيترفع ومش هيروح لـ HR. بلّغ العميل يوقفه." : `${cnt(bn.length, "عامل")} في البلاك ليست — حضورهم مش هيترفع ومش هيروحوا لـ HR. بلّغ العميل يوقفهم.`}</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم في الشيت</th><th>الرقم القومي</th><th>كوده</th><th>السبب</th><th>أيام حضور</th></tr></thead><tbody>${bn.map(f =>
@@ -257,6 +302,11 @@ function renderPreview() {
     + (nw.length ? `<div class="msg show warn" style="display:block;margin-top:8px;">${cnt(nw.length, "عامل")} مش في السجل — مع الحفظ ${nw.length === 1 ? "هيروح" : "هيروحوا"} لـ HR في «اعتماد الحالات» يراجعوا الاسم والرقم القومي ويكمّلوا التليفون. اللي ليه كود قديم بيرجع بيه، والجديد بياخد كود جديد.</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم في الشيت</th><th>الرقم القومي</th><th>الكود</th><th>الوظيفة</th><th>أول يوم</th><th>أيام حضور</th></tr></thead><tbody>${nw.map(f =>
          `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td dir="ltr">${esc(f.nid)}</td><td>${f.active ? `شغال في ${esc(f.active.site || "موقع تاني")} — ${esc(f.active.code)}` : f.old ? `راجع — ${esc(f.old)}` : "جديد"}</td><td>${esc(f.job)}</td><td>${esc(dTxt(f.first))}</td><td class="num">${f.present}</td></tr>`).join("")}</tbody></table>` : "")
+    + (S.shErr ? `<div class="msg show err" style="display:block;margin-top:8px;">${esc(S.shErr)}</div>` : "")
+    + (nsh.length ? `<div class="msg show warn" style="display:block;margin-top:8px;">${cnt(nsh.length, "عامل")} مش في السجل وليهم حضور — مع الحفظ ${nsh.length === 1 ? "هيروح طلب إضافة" : "هيروحوا طلبات إضافة"} لـ HR في «اعتماد الحالات ← طلبات القوة» بكود الشرقية. الـ HR يكمّل الرقم القومي والتليفون ويعتمد، أو يرفعهم في «إضافة عامل جديد» في الاحتياج فيتعتمدوا على طول.</div>
+       <table style="margin-top:6px"><thead><tr><th>كود الشرقية</th><th>الاسم</th><th>الرقم القومي</th><th>الوظيفة</th><th>المكان</th><th>أول يوم</th><th>أيام حضور</th></tr></thead><tbody>${nsh.sort((p, q) => p.code.localeCompare(q.code)).map(f =>
+         `<tr><td dir="ltr">${esc(f.code)}</td><td>${esc(f.name)}</td><td dir="ltr">${f.nid ? esc(f.nid) + " <span class='muted'>(Drive)</span>" : "—"}</td><td>${esc(f.job)}</td><td>${esc(f.loc)}</td><td>${esc(dTxt(f.day1))}${f.day1 !== f.first ? ` <span class="muted">(أول حضور ${esc(dTxt(f.first))})</span>` : ""}</td><td class="num">${f.present}</td></tr>`).join("")}</tbody></table>` : "")
+    + (sho.length ? `<p class="muted" style="margin-top:6px;">و${cnt(sho.length, "عامل")} مش في السجل بس عليهم طلب إضافة قبل كده (مستني أو اتكوّد، أو اترفض ومالهمش حضور بعده) — مش هيتبعتلهم تاني: ${sho.map(x => esc(x.code)).join("، ")}.</p>` : "")
     + (ms.length ? `<div class="msg show err" style="display:block;margin-top:8px;">${cnt(ms.length, "عامل")} مش هيترفع ${ms.length === 1 ? "حضوره" : "حضورهم"}: الرقم في الشيت مش رقم قومي، ومالقيناش في السجل عامل واحد بنفس الاسم في نفس الموقع. ${ms.length === 1 ? "ضيفه أو صحّح اسمه" : "ضيفهم أو صحّح اسمهم"} في السجل وارفع الشيت تاني.</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم في الشيت</th><th>الرقم في الشيت</th><th>أيام</th></tr></thead><tbody>${ms.map(f =>
          `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td dir="ltr">${esc(f.raw)}</td><td class="num">${f.days}</td></tr>`).join("")}</tbody></table>` : "")
@@ -362,8 +412,20 @@ $("save").onclick = async () => {
     let sent = 0, hrErr = "";
     const F = { db, collection, query, where, getDocs, getDoc, doc, updateDoc, serverTimestamp };
     const a = $("p-from").value, z = $("p-to").value;
+    let shNow = null;   // الشرقية: طلبات القوة من جديد وقت الحفظ (عشان رفع نفس الشيت مرتين مايكررش الطلب)
     try { for (const w of Object.values(S.newbies || {})) {
       if (!w.present || w.first > z) continue;
+      if (w.sharqia) {
+        shNow = shNow || await FORCE.sharqiaHires(FDB);
+        if (!FORCE.sharqiaHireDecision(shNow[w.code], w.days).send) continue;
+        if (w.nid && await FORCE.openHire(F, w.nid, S.scoped)) continue;
+        await addDoc(collection(db, "worker_events"), FORCE.hireExcelEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()),
+          { branch: FORCE.SHARQIA_BRANCH, site: w.loc || FORCE.SHARQIA_BRANCH, file: S.fileName, company: "sharqia", name: w.name, nid: w.nid,
+            job: w.job || "", first_day: w.day1, portal_code: w.code }));
+        (shNow[w.code] = shNow[w.code] || []).push({ status: "pending" });
+        sent++;
+        continue;
+      }
       if (await FORCE.openHire(F, w.nid, S.scoped)) continue;
       await addDoc(collection(db, "worker_events"), FORCE.hireExcelEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()),
         { branch: w.site, file: S.fileName, company: S.type, name: w.name, nid: w.nid, job: w.job, first_day: w.first < a ? a : w.first }));

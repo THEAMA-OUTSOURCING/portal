@@ -28,13 +28,41 @@ export function changeEvent(a, { branch, site, code, roster_code, name, nid, job
   return { ...head("change", branch, site, name), code, ...opt("roster_code", roster_code), ...(nid !== undefined ? { nid: String(nid || "") } : {}),
     ...(job !== undefined ? { job: job || "" } : {}), ...(type !== undefined ? { type } : {}), to: { ...to }, effective, ...noteOf(note), ...stamp(a) };
 }
-// إضافة عامل جديد (من الصفحة): check_id / card_img من قراية البطاقة (المشرف)، والمكتب من غيرهم
-export function hireEvent(a, { branch, site, name, nid, phone, job, type, first_day, check_id, card_img }) {
-  return { ...head("hire", branch, site, name), nid, phone, job, type, first_day, ...opt("check_id", check_id), ...opt("card_img", card_img), ...stamp(a) };
+// إضافة عامل جديد (من الصفحة): check_id / card_img من قراية البطاقة (المشرف)، والمكتب من غيرهم.
+// portal_code = كود الشرقية (خانة الإضافة في الاحتياج — عمال-الشرقية-الجداد 10-12)
+export function hireEvent(a, { branch, site, name, nid, phone, job, type, first_day, check_id, card_img, portal_code }) {
+  return { ...head("hire", branch, site, name), nid, phone, job, type, first_day, ...opt("check_id", check_id), ...opt("card_img", card_img),
+    ...opt("portal_code", portal_code), ...stamp(a) };
 }
-// إضافة عامل جديد من رفع إكسيل الحضور (الإمداد / شيبسي): من غير تليفون، والنوع أساسي
-export function hireExcelEvent(a, { branch, file, company, name, nid, job, first_day }) {
-  return { kind: "hire", status: "pending", source: "excel", file, company, branch, site: branch, name, nid, phone: "", job, type: "اساسي", first_day, ...stamp(a) };
+// إضافة عامل جديد من رفع إكسيل الحضور (الإمداد / شيبسي / الشرقية): من غير تليفون، والنوع أساسي.
+// الشرقية: site = المكان (توينز 4، الجمارك…) والفرع «الشرقية للدخان»، وportal_code = كود الشرقية، والرقم القومي فاضي لو مش معروف
+export function hireExcelEvent(a, { branch, site, file, company, name, nid, job, first_day, portal_code }) {
+  return { kind: "hire", status: "pending", source: "excel", file, company, branch, site: site || branch, name, nid: nid || "", phone: "", job,
+    type: "اساسي", first_day, ...opt("portal_code", portal_code), ...stamp(a) };
+}
+
+// ===== الشرقية: طلبات الإضافة بكود الشرقية (عمال-الشرقية-الجداد 10-12) =====
+export const SHARQIA_BRANCH = "الشرقية للدخان";
+export const sharqiaPcOk = v => /^4\d{4}$/.test(String(v ?? "").trim());
+const dayOf = t => t?.toDate ? t.toDate() : t?.seconds ? new Date(t.seconds * 1000) : null;
+const ymdOf = d => d ? d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") : "";
+// كل طلبات الإضافة بتاعة الشرقية: { كود الشرقية: [طلبات] } (طلب واحد بيرجع لكل كود فيه أكتر من طلب)
+export async function sharqiaHires(F) {
+  const sn = await F.getDocs(F.query(F.collection(F.db, "worker_events"), F.where("branch", "==", SHARQIA_BRANCH), F.where("kind", "==", "hire")));
+  const out = {};
+  sn.docs.forEach(d => { const e = { id: d.id, ...d.data() }; const pc = String(e.portal_code || "").trim(); if (pc) (out[pc] = out[pc] || []).push(e); });
+  return out;
+}
+// العامل ده يتبعتله طلب من الحضور؟ list = طلباته (sharqiaHires)، days = أيام حضوره (YYYY-MM-DD).
+// بيرجّع { send, open } — open = الطلب اللي مستني (لو فيه). مفيش طلب ← يتبعت. طلب مفتوح أو اتكوّد ← لأ.
+// آخر طلب اترفض / اتقفل / اتلغى ← يتبعت بس لو فيه حضور بعد يوم القرار (س8).
+export function sharqiaHireDecision(list, days) {
+  const evs = list || [];
+  const open = evs.find(e => HIRE_OPEN.includes(e.status) || e.status === "done");
+  if (open) return { send: false, open };
+  if (!evs.length) return { send: true, open: null };
+  const last = evs.map(e => ymdOf(dayOf(e.decided_at) || dayOf(e.applied_at) || dayOf(e.cancelled_at) || dayOf(e.created_at))).sort().pop() || "";
+  return { send: (days || []).some(d => d > last), open: null, after: last };
 }
 // حركة تأمين من شيت الـ HR (صفحة السجل): بتدخل معتمدة على طول
 export function insuranceEvent(a, { branch, site, code, name, nid, ins, move, date, num, wage, note }) {

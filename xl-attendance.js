@@ -179,7 +179,7 @@ export function parseEmdad(wb, XLSX, sheetName, year) {
 
 // ===== الشرقية: الرقم الوظيفي (ثابت)، الموقع عمود، ش حاضر، غ غايب، * جمعة، ن نص يوم =====
 export function parseSharqia(wb, XLSX) {
-  const out = { company: "sharqia", days: {}, issues: [], workers: 0, ignored: 0 };
+  const out = { company: "sharqia", days: {}, issues: [], workers: 0, ignored: 0, hire: {} };   // hire = { كود: تاريخ التعيين } لو الشيت فيه العمود
   const site = SITES.sharqia[0];
   const rows = rowsOf(wb.Sheets[wb.SheetNames[0]], XLSX);
   const hi = findHeader(rows, v => v === "القطاع");
@@ -188,6 +188,7 @@ export function parseSharqia(wb, XLSX) {
   const hk = H.map(h => arNorm(h).replace(/[ـ\s]/g, ""));
   const col = t => { const i = hk.indexOf(t); return i >= 0 ? i : hk.findIndex(h => h.startsWith(t)); };
   const iCode = col("الرقم"), iName = col("الاسم"), iJob = col("الوظيفه"), iLoc = col("الموقع"), iSec = col("القطاع");
+  const iHire = hk.findIndex(h => h.startsWith("تاريخالتع"));   // «تاريخ التعين» / «تاريخ التعيين» — أول يوم شغل للعامل الجديد (عمال-الشرقية-الجداد 10-12)
   const dRow = rows.slice(hi + 1, hi + 3).find(r => (r || []).filter(v => v instanceof Date).length >= 5) || [];
   // أيام الشهر بس: الأعمدة بعد بيانات العامل (تاريخ التعيين وغيره قبلها)، وقريبة من باقي أيام الشيت
   const firstDay = Math.max(iCode, iName, iJob, iLoc, iSec) + 1;
@@ -198,6 +199,8 @@ export function parseSharqia(wb, XLSX) {
     const code = clean(r?.[iCode]).replace(/\.0$/, "");
     if (!/^\d+$/.test(code) || !clean(r[iName])) continue;
     out.workers++;
+    const hd = iHire >= 0 ? asDate(r[iHire]) : null;
+    if (hd) out.hire[code] = ymd(hd);
     dates.forEach((d, i) => {
       if (!d) return;
       const m = mark(r[i], "sharqia"); if (!m) return;
