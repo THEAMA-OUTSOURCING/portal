@@ -2,9 +2,9 @@
 import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261209a';
-import { planDetail } from './plan.js?v=20261203a';
+import { planDetail, planLines, planSections } from './plan.js?v=20261213a';
 import * as FORCE from './force.js?v=20261210a';   // طلبات القوة: بناء الطلب + الطلب المفتوح (الخطوة 6)
-import { keyOf, splitJob, secsForJob, secOptions } from './sheet.js?v=20261203a';
+import { keyOf, splitJob, secsForJob, secOptions, sectionList, withPlanSecs } from './sheet.js?v=20261213a';
 
 
 // ===== الإعدادات المبدئية (من مطابقة أكتوبر 2026) =====
@@ -132,7 +132,7 @@ async function loadMonth() {
   asof.min = m + "-01"; asof.max = monthEnd(m);
   asof.value = (today() >= asof.min && today() <= asof.max) ? today() : asof.max;
   $("a-date").min = asof.min; $("a-date").max = asof.max; $("a-date").value = asof.value;
-  renderDash(); renderAmends();
+  renderDash(); renderAmends(); renderSecMap();
 }
 
 // ===== الحساب =====
@@ -209,6 +209,9 @@ function renderDash() {
   const cmap = clientPlan(pmOwn, amendsUsed, carried ? monthEnd(pmOwn) : day);
   // الحساب نفسه من shared.js (planDetail) — نفس اللي الحضور والتقارير والعهد بيستخدموه
   const { targets, warnings, unmapped } = planDetail({ month: m, pm: pmOwn, plan: S.plans[pmOwn], amends: amendsUsed, set: S.settings }, day);
+  // أرقام الأقسام من سطور الشيت وتعديلاتها (13-12) — نفس اللي الكشف المطبوع بياخده
+  const PS = planSections({ month: m, pm: pmOwn, plan: S.plans[pmOwn], amends: amendsUsed, set: S.settings }, day);
+  S.secPlan = PS.secs; warnings.push(...PS.warnings);
   // شيبسي مالهاش شيت احتياج: المخطط الثابت من config/sites — للموقع اللي مالوش أرقام في الشيت (نفس قاعدة withFixed)
   let chipsyTotal = 0;
   Object.entries(CHIPSY_SITE_PLAN).forEach(([site, jobs]) => {
@@ -283,7 +286,7 @@ function renderDash() {
 // أقسام الوظيفة (لو الموقع متقسم في «ترتيب الكشف»): المطلوب من secNeed «القسم|الوظيفة»، والموجود بالقسم.
 // الأساسي اللي ملوش قسم في وظيفة متقسمة بيظهر في سطر «بدون قسم» (مطلوبه صفر) عشان يتحدد قسمه.
 function secRows(site, job, secs) {
-  const o = S.rosters?.[norm(site)]?.order; if (!o?.secNeed) return null;
+  const o = withPlanSecs(S.rosters?.[norm(site)]?.order, S.secPlan?.[site] || S.secPlan?.[norm(site)]); if (!o?.secNeed) return null;
   const out = [];
   Object.entries(o.secNeed).forEach(([k, n]) => { const x = splitJob(k); if (akey(x.job) === akey(job)) out.push({ sec: norm(x.sec), need: Number(n) || 0, actual: 0 }); });
   if (!out.length) return null;
@@ -309,7 +312,7 @@ function renderDetail() {
     const subs = r.secs.map(x => { const sd = x.actual - x.need;
       return `<tr class="sec-row"><td class="site-col"></td><td>▸ ${esc(x.sec)}</td><td class="n">${x.none ? "—" : fmt(x.need)}</td><td class="n">${fmt(x.actual)}</td>
         <td class="n"><span class="pill ${cls(sd)}">${sd === 0 ? "مطابق" : sign(sd)}</span></td><td class="cov-col"></td></tr>`; }).join("");
-    const warn = need !== r.plan ? `<tr class="sec-row"><td class="site-col"></td><td colspan="5" class="sec-warn">مجموع الأقسام ${fmt(need)} والمطلوب ${fmt(r.plan)} — عدّل أعداد الأقسام من «ترتيب الكشف».</td></tr>` : "";
+    const warn = need !== r.plan ? `<tr class="sec-row"><td class="site-col"></td><td colspan="5" class="sec-warn">مجموع الأقسام ${fmt(need)} والمطلوب ${fmt(r.plan)} — اربط سطور الشيت بالأقسام من الإعدادات ← «أقسام سطور الشيت».</td></tr>` : "";
     return main + subs + warn; }).join("")
     : `<tr><td colspan="6" class="muted">مفيش وظايف بالفلتر ده.</td></tr>`;
 }
@@ -424,32 +427,64 @@ function renderAmends() {
   $("a-key").innerHTML = [...cmap.entries()].sort((a, b) => short(a[1].loc).localeCompare(short(b[1].loc))).map(([k, e]) =>
     `<option value="${esc(k)}">${esc(short(e.loc))} — ${esc(e.pos)} (الساري: ${e.value})</option>`).join("");
   $("a-save").disabled = !plan;
+  aParts();
   const full = plan ? clientPlan(m, [], monthEnd(m)) : new Map();
   const adm = S.role === "admin";
   [...A_PICK].forEach(id => { if (!S.amends.some(a => a.id === id)) A_PICK.delete(id); });
   $("a-list").innerHTML = S.amends.length ? S.amends.map(a => {
     const b = full.get(ckey(a.loc, a.pos));
-    return `<tr>${adm ? `<td><input type="checkbox" class="a-pick" data-id="${esc(a.id)}" aria-label="اختار التعديل ده للإرسال"${A_PICK.has(a.id) ? " checked" : ""}>${a.notified_at ? `<div class="muted" style="font-size:11px;white-space:nowrap">اتبعت ${esc(dTxt(a.notified_at))}</div>` : ""}</td>` : ""}<td>${esc(short(a.loc))}</td><td>${esc(a.pos)}</td><td class="n">${b ? fmt(b.base) : "—"}</td><td class="n"><b>${fmt(a.to)}</b></td>
+    return `<tr>${adm ? `<td><input type="checkbox" class="a-pick" data-id="${esc(a.id)}" aria-label="اختار التعديل ده للإرسال"${A_PICK.has(a.id) ? " checked" : ""}>${a.notified_at ? `<div class="muted" style="font-size:11px;white-space:nowrap">اتبعت ${esc(dTxt(a.notified_at))}</div>` : ""}</td>` : ""}<td>${esc(short(a.loc))}</td><td>${esc(a.pos)}</td><td class="n">${b ? fmt(b.base) : "—"}</td><td class="n"><b>${fmt(a.to)}</b>${a.parts ? `<div class="muted" style="font-size:11px;white-space:nowrap">${Object.entries(a.parts).map(([x, n]) => `${esc(x)} ${fmt(n)}`).join("، ")}</div>` : ""}</td>
       <td style="direction:ltr;text-align:right">${esc(dTxt(a.effective_date))}</td><td>${esc(a.reason)}</td><td class="muted">${esc(a.created_email || "")}</td></tr>`; }).join("")
     : `<tr><td colspan="${adm ? 8 : 7}" class="muted">مفيش تعديلات الشهر ده.</td></tr>`;
   aSendLabel();
 }
+// السطر المتقسم على أقسام (plan.js — planLines): خانة لكل قسم بالرقم الساري بدل «العدد الجديد» (13-12)
+function aParts() {
+  const k = $("a-key").value, plan = S.plans[S.month], box = $("a-parts");
+  const lines = plan && k ? planLines(plan, S.settings).filter(r => ckey(r.loc, r.pos) === k) : [];
+  const secs = [...new Set(lines.filter(r => r.sec).map(r => r.sec))];
+  const on = secs.length > 0 && !!lines[0]?.site && !!lines[0]?.job && !lines[0]?.split;
+  box.classList.toggle("hidden", !on); $("a-to-wrap").classList.toggle("hidden", on);
+  // نفس السطر (تغيير التاريخ مثلاً): الأرقام اللي اتكتبت بتفضل. سطر تاني: الساري
+  const keep = on && box.dataset.k === k ? Object.fromEntries([...box.querySelectorAll("[data-part]")].map(el => [el.dataset.part, el.value])) : {};
+  box.dataset.k = on ? k : "";
+  if (!on) { box.innerHTML = ""; return; }
+  const day = $("a-date").value || $("asof").value || monthEnd(S.month);
+  const cur = planSections({ month: S.month, pm: S.month, plan, amends: S.amends, set: S.settings }, day).secs[lines[0].site] || {};
+  box.innerHTML = `<div class="muted" style="font-size:12px;margin-bottom:4px;">السطر ده متقسم على أقسام في الشيت — اكتب العدد لكل قسم (العدد الجديد = مجموعهم). الخانات فيها الساري دلوقتي:</div>
+    <div class="grid-form">${secs.map(x => `<label>${esc(x)}<input type="number" min="0" step="1" data-part="${esc(x)}" value="${esc(keep[x] ?? cur[x + "|" + lines[0].job] ?? "")}"></label>`).join("")}</div>`;
+}
+$("a-key").addEventListener("change", aParts);
+$("a-date").addEventListener("change", aParts);
 $("a-save").addEventListener("click", async () => {
   const msg = $("a-msg"); hide(msg);
-  const k = $("a-key").value, to = parseInt($("a-to").value, 10), date = $("a-date").value, reason = $("a-reason").value.trim();
+  const k = $("a-key").value, date = $("a-date").value, reason = $("a-reason").value.trim();
   if (!k) return show(msg, "err", "اختار الموقع والوظيفة.");
+  // السطر المتقسم على أقسام: رقم لكل قسم، والعدد = مجموعهم (13-12)
+  let to, parts = null;
+  const partEls = $("a-parts").classList.contains("hidden") ? [] : [...$("a-parts").querySelectorAll("[data-part]")];
+  if (partEls.length) {
+    parts = {};
+    for (const el of partEls) {
+      const n = parseInt(el.value, 10);
+      if (!Number.isInteger(n) || n < 0) return show(msg, "err", `اكتب عدد قسم «${el.dataset.part}».`);
+      parts[el.dataset.part] = n;
+    }
+    to = Object.values(parts).reduce((a, b) => a + b, 0);
+  } else to = parseInt($("a-to").value, 10);
   if (!Number.isInteger(to) || to < 0) return show(msg, "err", "اكتب العدد الجديد.");
   if (!date || !date.startsWith(S.month)) return show(msg, "err", "التاريخ لازم يكون جوه الشهر المختار.");
   if (!reason) return show(msg, "err", "اكتب السبب أو المرجع، عشان يبان في السجل بعدين.");
   const e = clientPlan(S.month, S.amends, monthEnd(S.month)).get(k);
-  if (!await ask(`${short(e.loc)} — ${e.pos}\nمن ${e.value} إلى ${to}، ساري من ${dTxt(date)}.\nالتعديل مش هيتمسح بعد الحفظ. متأكد؟`)) return;
+  const partTxt = parts ? "\n" + Object.entries(parts).map(([x, n]) => `${x}: ${n}`).join("، ") : "";
+  if (!await ask(`${short(e.loc)} — ${e.pos}\nمن ${e.value} إلى ${to}، ساري من ${dTxt(date)}.${partTxt}\nالتعديل مش هيتمسح بعد الحفظ. متأكد؟`)) return;
   $("a-save").disabled = true;
   try {
     await addDoc(collection(db, "plan_amendments"), {
-      month: S.month, loc: e.loc, pos: e.pos, to, effective_date: date, reason,
+      month: S.month, loc: e.loc, pos: e.pos, to, ...(parts ? { parts } : {}), effective_date: date, reason,
       created_by: auth.currentUser.uid, created_email: actorEmail(auth.currentUser), created_at: serverTimestamp()
     });
-    $("a-to").value = ""; $("a-reason").value = "";
+    $("a-to").value = ""; $("a-reason").value = ""; $("a-parts").dataset.k = "";
     S.amends = await loadAmends(S.month);
     renderAmends(); renderDash();
     show(msg, "ok", "اتحفظ التعديل.");
@@ -641,12 +676,14 @@ $("u-save").addEventListener("click", async () => {
 // وعكس قرار إن السجل الموحد هو المصدر الوحيد. headcount_summary مابقاش حد بيقراه ولا بيكتبه.
 
 // ===== الإعدادات =====
-const ED = { loc: [], pos: [], ovr: [], split: [] };
+const ED = { loc: [], pos: [], ovr: [], split: [], sec: new Map() };
+const secKey = e => [norm(e.loc), nkey(e.pos), nkey(e.bc), nkey(e.pl), nkey(e.cc), Number(e.rank) || 1].join("|");
 function fromSettings(st) {
   ED.loc = Object.entries(st?.locMap || {}).map(([a, b]) => [a, b]);
   ED.pos = Object.entries(st?.posMap || {}).map(([a, b]) => [a, b]);
   ED.ovr = (st?.overrides || []).map(o => [o.loc, o.pos, o.site]);
   ED.split = (st?.splits || []).map(s => [s.loc, s.pos, s.parts.map(p => `${p.site}:${p.count}`).join("، ")]);
+  ED.sec = new Map((st?.secMap || []).map(e => [secKey(e), { loc: norm(e.loc), pos: nkey(e.pos), bc: nkey(e.bc), pl: nkey(e.pl), cc: nkey(e.cc), rank: Number(e.rank) || 1, sec: norm(e.sec) }]));
 }
 function renderSettings() {
   if (!ED._init) { fromSettings(S.settings); ED._init = true; }
@@ -657,7 +694,32 @@ function renderSettings() {
   $("s-pos").innerHTML = ED.pos.map((r, i) => `<tr>${cell("pos", i, 0)}${cell("pos", i, 1)}${del("pos", i)}</tr>`).join("");
   $("s-ovr").innerHTML = ED.ovr.map((r, i) => `<tr>${cell("ovr", i, 0)}${cell("ovr", i, 1)}${cell("ovr", i, 2)}${del("ovr", i)}</tr>`).join("");
   $("s-split").innerHTML = ED.split.map((r, i) => `<tr>${cell("split", i, 0)}${cell("split", i, 1)}${cell("split", i, 2)}${del("split", i)}</tr>`).join("");
+  renderSecMap();
 }
+// ===== أقسام سطور الشيت (محمود 13-12) =====
+// سطور آخر شيت للمواقع اللي ليها أقسام في «ترتيب الكشف»، وقسم كل سطر (plan_settings/mapping.secMap). الحساب في plan.js (planSections).
+function renderSecMap() {
+  const box = $("s-sec"); if (!box) return;
+  const pmOwn = S.plans[S.month] ? S.month : prevMonthKey(S.month), plan = pmOwn ? S.plans[pmOwn] : null;
+  if (!plan || !S.rosters) { box.innerHTML = `<tr><td colspan="7" class="muted">${plan ? "بيحمّل..." : "مفيش شيت احتياج."}</td></tr>`; return; }
+  const secsOf = site => sectionList(S.rosters[norm(site)]?.order);
+  const lines = planLines(plan, S.settings).filter(r => r.site && secsOf(r.site).length)
+    .sort((a, b) => a.site.localeCompare(b.site, "ar") || a.pos.localeCompare(b.pos) || a.i - b.i);
+  S.secLines = new Map(lines.map(r => [secKey(r), r]));
+  const ord = ["الأكبر", "التاني", "التالت", "الرابع"];
+  box.innerHTML = lines.length ? lines.map(r => {
+    const k = secKey(r), cur = ED.sec.get(k)?.sec || "", secs = secsOf(r.site), names = cur && !secs.includes(cur) ? [cur, ...secs] : secs;
+    return `<tr><td>${esc(r.site)}</td><td>${esc(r.pos)}</td><td>${esc(r.bc)}</td><td>${esc(r.pl)}</td><td>${esc(r.cc)}</td>
+      <td class="n">${fmt(r.hc)}${r.dup > 1 ? ` <span class="muted">(${ord[r.rank - 1] || r.rank})</span>` : ""}</td>
+      <td><select data-sk="${esc(k)}" aria-label="قسم السطر"><option value="">—</option>${names.map(x => `<option ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></td></tr>`;
+  }).join("") : `<tr><td colspan="7" class="muted">مفيش مواقع ليها أقسام في «ترتيب الكشف».</td></tr>`;
+}
+document.querySelector('[data-panel="settings"]').addEventListener("change", e => {
+  const k = e.target.dataset.sk; if (k == null) return;
+  const r = S.secLines?.get(k); if (!r) return;
+  if (!e.target.value) ED.sec.delete(k);
+  else ED.sec.set(k, { loc: r.loc, pos: nkey(r.pos), bc: nkey(r.bc), pl: nkey(r.pl), cc: nkey(r.cc), rank: r.rank, sec: e.target.value });
+});
 document.querySelector('[data-panel="settings"]').addEventListener("input", e => {
   const t = e.target.dataset.t; if (!t) return; ED[t][+e.target.dataset.i][+e.target.dataset.j] = e.target.value;
 });
@@ -666,7 +728,7 @@ document.querySelector('[data-panel="settings"]').addEventListener("click", e =>
   if (add) { ED[add].push(add === "ovr" || add === "split" ? ["", "", ""] : ["", ""]); renderSettings(); }
   if (delT) { ED[delT].splice(+e.target.dataset.i, 1); renderSettings(); }
 });
-$("s-default").addEventListener("click", () => { fromSettings(DEFAULT_SETTINGS); renderSettings(); show($("s-msg"), "info", "اتحملت الإعدادات المبدئية في الجداول. راجعها ودوس حفظ."); });
+$("s-default").addEventListener("click", () => { const keep = ED.sec; fromSettings(DEFAULT_SETTINGS); ED.sec = keep; renderSettings(); show($("s-msg"), "info", "اتحملت الإعدادات المبدئية في الجداول. راجعها ودوس حفظ."); });
 $("s-save").addEventListener("click", async () => {
   const msg = $("s-msg"); hide(msg);
   try {
@@ -682,8 +744,9 @@ $("s-save").addEventListener("click", async () => {
       });
       return { loc: norm(loc), pos: nkey(pos), parts };
     });
-    await setDoc(doc(db, "plan_settings", "mapping"), { locMap, posMap, overrides, splits, updated_by: auth.currentUser.uid, updated_at: serverTimestamp() });
-    S.settings = { locMap, posMap, overrides, splits };
+    const secMap = [...ED.sec.values()].filter(e => e.sec).map(({ loc, pos, bc, pl, cc, rank, sec }) => ({ loc, pos, bc, pl, cc, rank, sec }));
+    await setDoc(doc(db, "plan_settings", "mapping"), { locMap, posMap, overrides, splits, secMap, updated_by: auth.currentUser.uid, updated_at: serverTimestamp() });
+    S.settings = { locMap, posMap, overrides, splits, secMap };
     show(msg, "ok", "اتحفظت الإعدادات.");
     renderSettings(); renderDash();
   } catch (err) { show(msg, "err", "ماتحفظتش: " + err.message); }

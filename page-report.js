@@ -1,8 +1,8 @@
 // page-report.js — سكريبت صفحة report.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
-import { printOrder } from './sheet.js?v=20261203a';
+import { printOrder, withPlanSecs } from './sheet.js?v=20261213a';
 import { sitesOf, sitePeriod, groupsOf, STOP_SITES } from './sites.js?v=20261209a';
-import { sitePlan } from './plan.js?v=20261203a';
+import { sitePlan, siteSections } from './plan.js?v=20261213a';
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 import { jobLabel } from './xl-attendance.js?v=20261209a';
 
@@ -852,7 +852,9 @@ async function paperOrder(d) {
     const [r, o, pl, base] = await Promise.all([getDoc(doc(db, "rosters", d.site)), getDoc(doc(db, "sheet_order", d.site)),
       getDoc(doc(db, "pools", d.site)), fetchPlanBase(d.date.slice(0, 7)).catch(() => null)]);
     const subs = (pl.exists() ? pl.data().workers || [] : []).filter(p => /راحات/.test(p.type || "") && String(p.name || "").trim() && /^\d{14}$/.test(String(p.nid || "")) && String(p.job || "").trim());
-    return ORD_CACHE[key] = printOrder({ roster: r.exists() ? r.data().workers || [] : [], subs, order: o.exists() ? o.data() : null, plan: alignPlan(sitePlan(base, d.date, d.site), (r.exists() ? r.data().workers || [] : []).map(w => w.job)) });
+    // أرقام الأقسام من سطور شيت الاحتياج فوق المحفوظ في «ترتيب الكشف» (13-12) — زي الكشف المطبوع
+    const order = withPlanSecs(o.exists() ? o.data() : null, siteSections(base, d.date, d.site));
+    return ORD_CACHE[key] = printOrder({ roster: r.exists() ? r.data().workers || [] : [], subs, order, plan: alignPlan(sitePlan(base, d.date, d.site), (r.exists() ? r.data().workers || [] : []).map(w => w.job)) });
   } catch (e) { return null; }   // من غير ترتيب: بالاسم
 }
 // صور اليوم: الأحدث الأول وعليها «آخر صورة». الصورة بتفضل على البوابة 14 يوم، وبعد كده على السيرفر بس

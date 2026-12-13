@@ -253,7 +253,8 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <p class="muted" style="margin-bottom:10px;">التعديل بيتسجل في سجل ثابت ومش بيتمسح. لو فيه غلط، اعمل تعديل جديد بالرقم الصح واكتب في السبب "تصحيح".</p>
         <div class="grid-form">
           <label class="wide">الموقع والوظيفة (زي شيت العميل)<select id="a-key"></select></label>
-          <label>العدد الجديد<input type="number" id="a-to" min="0" step="1"></label>
+          <label id="a-to-wrap">العدد الجديد<input type="number" id="a-to" min="0" step="1"></label>
+          <div id="a-parts" class="wide hidden"></div>
           <label>ساري من يوم<input type="date" id="a-date"></label>
           <label class="wide">السبب أو المرجع<input type="text" id="a-reason" placeholder="مثلاً: إيميل من العميل يوم 12"></label>
           <div><button class="btn" id="a-save">حفظ التعديل</button></div>
@@ -476,6 +477,11 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <div class="tbl set-tbl"><table><thead><tr><th>Work Location</th><th>Position</th><th>التوزيع</th><th></th></tr></thead><tbody id="s-split"></tbody></table></div>
         <button class="btn sec small" data-add="split" style="margin-top:8px;">+ توزيع</button>
       </div>
+      <div class="card">
+        <h2>أقسام سطور الشيت</h2>
+        <p class="muted" style="margin-bottom:8px;">في المواقع المتقسمة (زي طنطا مصنع) كل قسم على سطر لوحده في شيت العميل. اختار قسم كل سطر، والكشف المطبوع و«ترتيب الكشف» والداشبورد هياخدوا أرقام الأقسام من الشيت وتعديلاته. السطرين المتطابقين في كل الأعمدة بيتفرقوا بالحجم (الأكبر / التاني). بعد الاختيار دوس «حفظ الإعدادات».</p>
+        <div class="tbl set-tbl"><table><thead><tr><th>الموقع</th><th>Position</th><th>Business Category</th><th>Production Line</th><th>Cost Category</th><th class="n">Planned HC</th><th>القسم</th></tr></thead><tbody id="s-sec"></tbody></table></div>
+      </div>
       <div class="row"><button class="btn" id="s-save">حفظ الإعدادات</button><button class="btn sec" id="s-default">تحميل الإعدادات المبدئية</button></div>
       <div class="msg" id="s-msg" role="status" aria-live="polite"></div>
       <div class="card" style="margin-top:12px;">
@@ -490,6 +496,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261210a"></script>
+<script type="module" src="page-plan.js?v=20261213a"></script>
 </body>
 </html>

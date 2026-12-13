@@ -1,7 +1,7 @@
 // page-attendance.js — سكريبت صفحة attendance.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, db, auth, actorEmail, ATT_SITES, SUP_SITES, fetchPlanBase, planBySite, alignPlan, jkey, TIME_SITES, guessTimes, calcHours, MAX_SHIFT_MIN, isHelperJob, specialOf, MISSION_SHIFT, enDigits, hasRestSubs, typeOk, typeErr, typeSelect, jobOk, jobOptions, isBasic, nearWorkers, nameParts, ask, tell, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, addDoc, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, onSnapshot, Timestamp, serverTimestamp, updateDoc, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
-import { openPrintView, openOrderEditor, printOrder, secsForJob, secOptions } from './sheet.js?v=20261203a';
-import { sitePlan, withFixed } from './plan.js?v=20261203a';   // المطلوب (شيت الاحتياج أو المخطط الثابت)
+import { openPrintView, openOrderEditor, printOrder, secsForJob, secOptions, withPlanSecs } from './sheet.js?v=20261213a';
+import { sitePlan, siteSections, withFixed } from './plan.js?v=20261213a';   // المطلوب (شيت الاحتياج أو المخطط الثابت) وأقسامه
 import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح + الإلغاء (الخطوة 6)
 
 
@@ -19,11 +19,12 @@ const S = { regional: false, admin: false, office: false, timed: false, prevIn: 
 // ===== العدد المطلوب من شيت الاحتياج (الحساب نفسه في shared.js — نفس حساب صفحة الإدارة) =====
 async function loadPlan() {
   const site = S.site, date = S.date;   // الموقع واليوم وقت الطلب (لو اتغيروا قبل ما الرد يرجع، الرد القديم يتساب)
-  let plan = {};
+  let plan = {}, secs = {};
   // شيت الاحتياج، ولو الموقع مالوش أرقام فيه (شيبسي): المخطط الثابت — القاعدة في plan.js (sitePlan)
-  try { plan = sitePlan(await fetchPlanBase(date.slice(0, 7)), date, site); }
+  // وأرقام الأقسام من سطور الشيت (siteSections — 13-12): الكشف المطبوع و«ترتيب الكشف» بياخدوها بدل secNeed المحفوظ
+  try { const base = await fetchPlanBase(date.slice(0, 7)); plan = sitePlan(base, date, site); secs = siteSections(base, date, site); }
   catch (e) { plan = withFixed({}, site); }
-  if (site === S.site && date === S.date) S.plan = plan;
+  if (site === S.site && date === S.date) { S.plan = plan; S.secPlan = secs; }
 }
 // المطلوب بأسماء وظايف الكشف (توحيد الإملاء ى/ي، أ/ا، ة/ه) — كل القراءات من هنا مش من S.plan مباشرة
 const planNow = () => alignPlan(S.plan, [...(S.roster || []), ...(S.rosterNow || []), ...(S.pool || [])].map(w => w.job));
@@ -100,7 +101,7 @@ async function openDay() {
   const tok = S.openTok = (S.openTok || 0) + 1;
   S.unsubPages?.(); S.unsubDay?.();
   S.unsubPages = S.unsubDay = null;
-  S.pages = []; S.day = null; S.plan = {}; S.choice = {}; S.xpick = {}; S.xq = {}; S.xunpick = new Set(); S.mpick = {}; S.munpick = new Set(); S.mwarn = {};
+  S.pages = []; S.day = null; S.plan = {}; S.secPlan = {}; S.choice = {}; S.xpick = {}; S.xq = {}; S.xunpick = new Set(); S.mpick = {}; S.munpick = new Set(); S.mwarn = {};
   hide($("up-msg")); hide($("c-msg"));
   // مواقع شيبسي والإمداد: حضورها إكسيل من الأدمن، فالمشرف ليه الكشف والبطايق والطلبات بس (من غير تصوير ولا تأكيد)
   S.photo = ATT_SITES.includes(S.site) && !S.office;
@@ -1005,8 +1006,11 @@ $("refresh-times").addEventListener("click", async () => {
 // ===== طباعة الكشف اليومي وترتيبه (التفاصيل في sheet.js) =====
 // الترتيب محفوظ على الموقع في sheet_order/{الموقع}. بيأثر على الكشف المطبوع بس.
 async function loadOrder(site) {
-  try { const s = await getDoc(doc(db, "sheet_order", site)); return s.exists() ? s.data() : null; }
+  let o;
+  try { const s = await getDoc(doc(db, "sheet_order", site)); o = s.exists() ? s.data() : null; }
   catch (e) { return null; }   // من غير ترتيب محفوظ: الكشف بيطلع بالترتيب العادي
+  // أرقام الأقسام من شيت الاحتياج لليوم المختار فوق المحفوظ (13-12)
+  return site === S.site ? withPlanSecs(o, S.secPlan) : o;
 }
 const orderNote = o => {
   if (!o?.updated_at) return "";

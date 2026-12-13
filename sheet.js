@@ -15,6 +15,7 @@
 //  - الأقسام (لو الموقع ليه أقسام، زي مصنع العامرية): كل قسم ليه صفحاته، وتحته وظايفه. الوظيفة اللي مش هتكفي
 //    في باقي الصفحة بتبدأ صفحة جديدة. الأقسام اللي في «pageGroups» بتتجمع في صفحة واحدة لو العدد يسمح.
 //    المطلوب لكل قسم/وظيفة من «secNeed» (بدل مطلوب الوظيفة في الخطة). كله محفوظ في sheet_order/{site}.
+//    من 13-12: الصفحات بتحط أرقام الأقسام من شيت الاحتياج فوق secNeed قبل ما تبعته هنا (withPlanSecs) — المحفوظ بقى احتياطي بس.
 import { ask, esc } from './shared.js?v=20261126a';
 
 export const AUTO_ROWS = 30, MAX_ROWS = 35, OWN_PAGE_MIN = 13;
@@ -46,6 +47,20 @@ export function applySections(workers, order, plan) {
   Object.entries(plan).forEach(([j, n]) => { if (!split.has(j)) p[j] = n; });
   Object.entries(need).forEach(([k, n]) => { p[k] = Number(n) || 0; });   // رقم بس (المشرف بيكتب secNeed)
   return { workers: ws, plan: p };
+}
+// المطلوب لكل قسم من شيت الاحتياج (plan.js — siteSections، محمود 13-12) فوق secNeed المحفوظ في «ترتيب الكشف»:
+// الوظيفة اللي ليها أقسام مربوطة بسطور الشيت بتاخد أرقامها من الشيت وتعديلاته بس (أقسامها في secNeed بتتشال)،
+// والوظايف التانية (شيبسي — مالهاش شيت) زي ما هي. إملاء الوظيفة بيفضل زي المحفوظ (زي الكشف).
+const jk = s => String(s ?? "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+export function withPlanSecs(order, secPlan) {
+  const add = Object.entries(secPlan || {});
+  if (!order || !add.length) return order;
+  const need = { ...(order.secNeed || {}) }, spell = {};
+  Object.keys(need).forEach(k => { const j = splitJob(k).job; spell[jk(j)] = spell[jk(j)] || j; });
+  const jobs = new Set(add.map(([k]) => jk(splitJob(k).job)));
+  Object.keys(need).forEach(k => { if (jobs.has(jk(splitJob(k).job))) delete need[k]; });
+  add.forEach(([k, n]) => { const x = splitJob(k); need[x.sec + SEC_SEP + (spell[jk(x.job)] || x.job)] = Number(n) || 0; });
+  return { ...order, secNeed: need };
 }
 // Firestore مابيقبلش array جوه array: المجموعة بتتحفظ نص «قسم|قسم» (وبنقبل الشكلين)
 export const pageGroupsOf = order => (order?.pageGroups || []).map(g => (Array.isArray(g) ? g : String(g).split(SEC_SEP)).map(x => String(x).trim()).filter(Boolean));
