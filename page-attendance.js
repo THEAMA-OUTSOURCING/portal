@@ -745,10 +745,12 @@ function render() {
   if (missing && S.pages.some(p => p.status === "done")) msgs.push(missing === 1 ? "عامل واحد مالوش صف في أي صورة — اتأكد إنك صوّرت كل الصفحات، أو حدد حالته بإيدك."
     : `${cnt(missing, "عامل", fmt)} مالهمش صف في أي صورة — اتأكد إنك صوّرت كل الصفحات، أو حدد حالتهم بإيدك.`);
   if (S.over.length) msgs.push("الحاضرين عدّوا العدد المطلوب: " + S.over.map(o => `${o.job} ${fmt(o.n)} والمطلوب ${fmt(o.plan)}`).join("، ") + ". حدد مين اللي مش هيتحسب (علّم عليه غياب).");
+  if (reopened() && S.day.status === "confirmed" && !S.admin) msgs.unshift("اليوم ده اترجعلك تعدّله من الأول — استبدل الصور الغلط وأكّد تاني. التأخير مش هيتحسب عليك في اليوم ده.");
   if (msgs.length) show($("checks"), "warn", msgs.join("\n")); else hide($("checks"));
   const btn = $("confirm");
   btn.disabled = open > 0 || busy > 0 || lockedForMe();
   $("back-acc").classList.toggle("hidden", !(S.admin && S.day?.status === "approved"));
+  $("back-sup").classList.toggle("hidden", !(S.admin && ["reviewed", "approved"].includes(S.day?.status) && S.day?.source !== "excel"));
   btn.textContent = open > 0 ? `فاضل ${cnt(open, "عامل", fmt)} ${open === 1 ? "محتاج" : "محتاجين"} قرار` : busy ? "استنى لحد ما الصور تتقري" : S.over.length ? "العدد أكتر من المطلوب" : S.regional ? "مراجعة الإقليمي وتأكيد" : (S.day ? "تأكيد التعديل" : "تأكيد الحضور");
 }
 
@@ -773,6 +775,24 @@ $("back-acc").addEventListener("click", async () => {
     show($("c-msg"), "err", "مارجعش: " + (err.code === "permission-denied" ? "مفيش صلاحية." : err.message));
   }
   $("back-acc").disabled = false;
+});
+
+// ===== رجّع اليوم للمشرف (الأدمن هنا، والأدمن والمحاسب من «اعتماد الحضور») =====
+// اليوم بيرجع «مستني مراجعة الإقليمي» (confirmed) فبيتفتح للمشرف: يستبدل الصور ويعدّل ويأكد تاني.
+// الحالات والصور مابتتمسحش، وبيتسجل مين رجّعه وإمتى (reopened_*). التأخير بيفضل زي ما كان (المشرف مايتحسبش عليه تأخير جديد)
+function reopened() { return !!S.day?.reopened_at; }
+$("back-sup").addEventListener("click", async () => {
+  if (!S.admin || !["reviewed", "approved"].includes(S.day?.status)) return;
+  if (!await ask(`ترجّع ${S.site} يوم ${dTxt(S.date)} للمشرف؟\nاليوم هيتفتح للمشرف يستبدل الصور ويأكد تاني، وبعدين الإقليمي يراجع والمحاسب يعتمد من جديد.\nالتأخير مش هيتحسب على المشرف.`, { ok: "رجّعه للمشرف", danger: true })) return;
+  $("back-sup").disabled = true;
+  try {
+    const u = auth.currentUser;
+    await updateDoc(doc(db, "att_days", S.site + "__" + S.date), { status: "confirmed", reopened_by: u.uid, reopened_email: actorEmail(u), reopened_at: serverTimestamp() });
+    show($("c-msg"), "ok", "اليوم رجع للمشرف ✓ — بلّغه يستبدل الصور ويأكد تاني.");
+  } catch (err) {
+    show($("c-msg"), "err", "مارجعش: " + (err.code === "permission-denied" ? "مفيش صلاحية." : err.message));
+  }
+  $("back-sup").disabled = false;
 });
 
 // ===== التأكيد =====
@@ -890,7 +910,7 @@ $("confirm").addEventListener("click", async () => {
   const nth = S.lateCount + 1;
   // و3: الملخص (حاضر / غايب) بيظهر في كل تأكيد — كان بيختفي لما اليوم متأخر، ولو كان متعلّم متأخر قبل كده مكانش فيه سؤال خالص
   const sumTxt = `تأكيد حضور ${S.site} يوم ${dTxt(S.date)}:\nحاضر ${P} — ${offTxt(A, On)}${Qn ? ` — توقف ${Qn}` : ""}`;
-  const newLate = late && !(S.regional ? S.day?.review_late : S.day?.late);
+  const newLate = late && !reopened() && !(S.regional ? S.day?.review_late : S.day?.late);
   if (!await ask(newLate ? `اتأخرت في رفع حضور يوم ${dTxt(S.date)}.\nدي المرة ${ordinal(nth)} الشهر ده.\nالتأخير بيتسجل وبيأثر على تقييمك وراتبك.\n\n${sumTxt}` : sumTxt, { ok: "أكّد الحضور" })) return;
   $("confirm").disabled = true;
   try {
@@ -900,15 +920,18 @@ $("confirm").addEventListener("click", async () => {
       pages: livePages().map(p => p.id),
     };
     // L = «متأخر»: محسوبة هنا بساعة الموبايل، والـ Rules بتحكم بوقت السيرفر وبتقبل قيمة واحدة بس
-    const save = L => {
+    // اليوم اللي اترجع للمشرف: التأخير بيفضل زي ما كان، وبيانات الإرجاع بتتنقل زي ما هي
+    const ro = reopened() ? { reopened_by: S.day.reopened_by, reopened_email: S.day.reopened_email ?? "", reopened_at: S.day.reopened_at } : {};
+    const save = L0 => {
+      const L = reopened() ? !!(S.regional ? S.day.review_late : S.day.late) : L0;
       if (S.regional) {
         // الإقليمي: مراجعة (لو المشرف مارفعش، الإقليمي بيرفع ويراجع مرة واحدة)
         const sup = S.day?.confirmed_at ? { late: !!S.day.late, confirmed_by: S.day.confirmed_by, confirmed_email: S.day.confirmed_email || "", confirmed_at: S.day.confirmed_at }
           : { late: L, confirmed_by: u.uid, confirmed_email: actorEmail(u), confirmed_at: serverTimestamp() };
-        return setDoc(doc(db, "att_days", S.site + "__" + S.date), { ...base, ...sup, status: "reviewed",
+        return setDoc(doc(db, "att_days", S.site + "__" + S.date), { ...base, ...sup, ...ro, status: "reviewed",
           review_late: L || !!S.day?.review_late, reviewed_by: u.uid, reviewed_email: actorEmail(u), reviewed_at: serverTimestamp() });
       }
-      return setDoc(doc(db, "att_days", S.site + "__" + S.date), { ...base, status: "confirmed",
+      return setDoc(doc(db, "att_days", S.site + "__" + S.date), { ...base, ...ro, status: "confirmed",
         late: L || !!S.day?.late, confirmed_by: u.uid, confirmed_email: actorEmail(u), confirmed_at: serverTimestamp() });
     };
     // لو ساعة الموبايل مش مظبوطة الحفظ بيترفض — بنجرب مرة تانية بالقيمة التانية (لو الرفض لسبب تانى هيترفض برضه)

@@ -671,8 +671,8 @@ $("a-go").onclick = async () => {
       const e = Object.values(d.entries || {}), reps = e.filter(x => x.rep).length, sup = e.filter(x => x.by === "sup").length;
       return `<tr><td>${esc(d.site)}</td><td>${esc(dTxt(d.date, { day: true }))}</td><td>${esc(d.counts?.present ?? "")}</td><td>${esc(d.counts?.absent ?? "")}</td><td>${reps}</td><td>${sup}</td>
         <td class="muted">${whoTag(d.confirmed_email, d.confirmed_by && d.confirmed_by === d.reviewed_by ? "الإقليمى" : "مشرف " + d.site)}${d.late ? ` <span class="pill p-late">متأخر</span>` : ""}${d.reviewed_email ? `<br>راجعه: ${whoTag(d.reviewed_email, "الإقليمى")}${d.review_late ? ` <span class="pill p-late">متأخر</span>` : ""}` : ""}</td>
-        <td>${apState(d)}</td>
-        <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${!S.canApprove ? "" : d.status === "approved" ? `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
+        <td>${apState(d)}${d.reopened_at && d.status === "confirmed" ? ` <span class="pill p-wait">اترجع للمشرف</span>` : ""}</td>
+        <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
     }).join("") : `<tr><td colspan="9" class="muted">مفيش.</td></tr>`;
     $("a-all").disabled = !A.some(canAp);
     hide($("a-msg"));
@@ -765,6 +765,13 @@ async function approveBlock(d) {
   if (o.length) return "الحاضرين أكتر من العدد المطلوب — " + overTxt(o) + ". افتح التفاصيل وعدّل اليوم الأول.";
   return null;
 }
+// رجّعه للمشرف: الأدمن والمحاسب (في فروعه) — اليوم بيرجع «مستني الإقليمي» فبيتفتح للمشرف يستبدل الصور ويأكد تاني.
+// الحالات والصور مابتتمسحش، والتأخير مابيتحسبش على المشرف أو الإقليمي تاني (نفس اللي الـ Rules بتسمح بيه)
+const canReopen = d => S.canApprove && ["reviewed", "approved"].includes(d.status) && d.source !== "excel" && ATT_SITES.includes(d.site);
+async function reopenDay(d) {
+  const u = auth.currentUser;
+  await updateDoc(doc(db, "att_days", d.id), { status: "confirmed", reopened_by: u.uid, reopened_email: actorEmail(u), reopened_at: serverTimestamp() });
+}
 async function setStatus(d, approve) {
   const u = auth.currentUser;
   await updateDoc(doc(db, "att_days", d.id), approve
@@ -819,6 +826,13 @@ $("a-list").onclick = async e => {
     renderMissed(d, canEdit && ATT_SITES.includes(d.site));   // كل مواقع التصوير (مش الإكسيل)
     $("a-dq").value = ""; filterDay();
     $("a-detail").classList.remove("hidden"); $("a-detail").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  if (t.dataset.reop !== undefined) {
+    const d = A[+t.dataset.reop]; if (!d || !canReopen(d)) return;
+    if (!await ask(`ترجّع ${d.site} يوم ${dTxt(d.date)} للمشرف؟\nاليوم هيتفتح للمشرف يستبدل الصور ويأكد تاني، وبعدين الإقليمي يراجع وانت تعتمد من جديد.\nالتأخير مش هيتحسب على المشرف.`, { ok: "رجّعه للمشرف", danger: true })) return;
+    try { await reopenDay(d); $("a-detail").classList.add("hidden"); $("a-go").click(); show($("a-msg"), "ok", "اليوم رجع للمشرف ✓ — بلّغه يستبدل الصور ويأكد تاني."); }
+    catch (er) { show($("a-msg"), "err", "مارجعش: " + (er.code === "permission-denied" ? "مفيش صلاحية على اليوم ده." : er.message)); }
     return;
   }
   const i = t.dataset.ap ?? t.dataset.un; if (i === undefined || !S.canApprove) return;
