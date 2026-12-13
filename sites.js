@@ -34,7 +34,7 @@ const FALLBACK = [
   { name: "طنطا مصنع", company: "pepsi", attendance: P, time: true, rest_sub: true, period: "21", sick_client: "pepsi", stop: true },
   { name: "قطامية", company: "chipsy", attendance: X, period: "21", sick_client: "chipsy", fixed_plan: [
     { line: "مساعد بيع / تجزئة", job: "مساعد بيع", n: 28 }, { line: "مساعد بيع / جملة", job: "مساعد بيع بالجملة", n: 10 },
-    { line: "مدخل بيانات", job: "مدخل بيانات", n: 3 }] },
+    { line: "مدخل بيانات", job: "مدخل بيانات", n: 4 }] },   // 4 من شيت مخطط شيبسي 13-12 (كان 3)
   { name: "ابوصير", company: "chipsy", attendance: X, period: "21", sick_client: "chipsy", fixed_plan: [
     { line: "مساعد بيع", job: "مساعد بيع", n: 25 }, { line: "عامل", job: "عامل", n: 2 },
     { line: "مدخل بيانات / بيع", job: "مدخل بيانات", n: 1 }, { line: "مدخل بيانات / مخازن", job: "مدخل بيانات", n: 2 }] },
