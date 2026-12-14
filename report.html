@@ -171,14 +171,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
           <label class="f">من<input type="date" id="a-from"></label>
           <label class="f">لحد<input type="date" id="a-to"></label>
           <label class="f">الموقع<select id="a-site"></select></label>
-          <label class="f">الحالة<select id="a-st"><option value="reviewed">مستني اعتماد</option><option value="confirmed">مستني الإقليمي</option><option value="">الكل</option><option value="approved">معتمد</option></select></label>
+          <label class="f">الحالة<select id="a-st"><option value="reviewed">مستني اعتماد</option><option value="confirmed">مستني الإقليمي</option><option value="open">لسه مش معتمد</option><option value="">الكل</option><option value="approved">معتمد</option></select></label>
+          <label class="row" style="align-items:center;gap:4px;font-size:13px;"><input type="checkbox" id="a-mm"> فيها عجز أو زيادة بس</label>
           <button class="btn" id="a-go">اعرض</button>
           <button class="btn sec" id="a-all" disabled>اعتماد كل المعروض</button>
         </div>
         <div class="msg" id="a-msg" role="status" aria-live="polite"></div>
+        <!-- ملخص زي كروت الإيميل اليومي (نفس الحساب): مستني الاعتماد، العجز والزيادة، والأيام المتأخرة عند المشرفين -->
+        <div id="a-sum" class="hidden" style="margin-top:10px;padding:10px 12px;border:1px solid #e5e5e5;border-radius:12px;background:#fafaf7;font-size:13px;"></div>
         <div class="row" style="margin-top:8px;"><label class="f" style="flex:1;min-width:220px;">بحث عن عامل في الأيام المعروضة<input id="a-q" placeholder="الاسم أو الرقم القومى أو الكود"></label></div>
         <div id="a-qres" class="hidden" style="margin-top:8px;"></div>
-        <div class="tbl" style="margin-top:10px;"><table class="list" style="width:100%"><thead><tr><th>الموقع</th><th>اليوم</th><th>حاضر</th><th>غايب</th><th>بدلاء</th><th>اتعدّل من المشرف</th><th>أكّده</th><th>الحالة</th><th></th></tr></thead><tbody id="a-list"></tbody></table></div>
+        <div class="tbl" style="margin-top:10px;"><table class="list" style="width:100%"><thead><tr><th>الموقع</th><th>اليوم</th><th>حاضر</th><th>غايب</th><th>بدلاء</th><th>المطلوب</th><th>اتعدّل من المشرف</th><th>أكّده</th><th>الحالة</th><th></th></tr></thead><tbody id="a-list"></tbody></table></div>
       </div>
       <div class="card hidden" id="a-detail"><h2 id="a-dtitle"></h2>
         <div class="row" id="a-edit-bar" style="margin-bottom:8px;"><span class="muted">تقدر تغيّر حالة أي عامل من هنا وبعدين:</span><button class="btn small" id="a-esave">احفظ التعديل واعتمد</button></div>
@@ -222,6 +225,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
   </div>
 </div>
 
-<script type="module" src="page-report.js?v=20261213b"></script>
+<script type="module" src="page-report.js?v=20261214a"></script>
 </body>
 </html>

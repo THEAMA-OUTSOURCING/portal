@@ -387,7 +387,9 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
       <div class="card">
         <details class="fold" data-fold="w-new"><summary><h2>عمال جداد اتضافوا من المواقع (بالبطاقة) <span class="fold-n" data-n="w-new"></span></h2></summary>
         <p class="muted" style="margin-bottom:8px;">حدد النوع للي اتضاف للكشف. لحد ما تحدده، بيظهر في الكشف "جديد". والبدلاء الجداد بيفضلوا في قايمة بدلاء موقعهم.</p>
-        <div class="row" style="margin-bottom:8px;"><button class="btn sec small" id="w-new-xl">تصدير إكسيل</button><span class="muted" id="w-new-xl-msg"></span></div>
+        <div class="row" style="margin-bottom:8px;align-items:center;"><button class="btn sec small" id="w-new-xl">تصدير إكسيل</button><span class="muted" id="w-new-xl-msg"></span>
+          <label class="row" style="align-items:center;gap:4px;font-size:13px;"><input type="checkbox" id="w-new-fiche"> الفيش المتأخر بس</label></div>
+        <p class="muted hidden" id="w-new-fiche-n" style="margin-bottom:8px;"></p>
         <div class="tbl"><table><thead><tr><th>الاسم</th><th>الرقم القومي</th><th>الموقع</th><th>الوظيفة</th><th>اتضاف كـ</th><th>أول يوم</th><th>الفيش</th><th>النوع</th><th></th></tr></thead><tbody id="w-new"></tbody></table></div></details>
       </div>
       <div class="card">
@@ -496,6 +498,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261213a"></script>
+<script type="module" src="page-plan.js?v=20261214a"></script>
 </body>
 </html>

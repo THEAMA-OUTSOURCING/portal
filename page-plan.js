@@ -89,10 +89,17 @@ onAuthStateChanged(auth, async user => {
 
 // ===== التبويبات =====
 // لينك من الإيميل اليومي (مثلاً ?tab=approve): يفتح التاب ده لو ظاهر للحساب، وإلا الصفحة بتفتح عادي
+// show=fiche (كارت «صحيفة جنائية (فيش) انتهت مهلتها»): بيفتح «عمال جداد» على الفيش المتأخر بس
 function openUrlTab() {
-  const want = new URLSearchParams(location.search).get("tab");
+  const want = new URLSearchParams(location.search).get("tab"), show = new URLSearchParams(location.search).get("show");
   const t = want && [...document.querySelectorAll(".tab")].find(x => x.dataset.tab === want && !x.classList.contains("hidden"));
-  if (t) t.click();
+  if (!t) return;
+  t.click();
+  if (want === "workers" && show === "fiche" && $("w-new-fiche")) {
+    $("w-new-fiche").checked = true;
+    const f = document.querySelector('[data-fold="w-new"]'); f.open = true;
+    setTimeout(() => f.scrollIntoView({ block: "start" }), 300);
+  }
 }
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
@@ -1055,21 +1062,44 @@ async function initWorkers() {
   Promise.all(W_SITES.map(wOrd)).then(() => { fillSecFilter(); renderWorkers(); });   // القسم من «ترتيب الكشف»
   onSnapshot(bySites("new_workers"), snap => {
     WS.newAll = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    // اللي اتكوّد قبل السجل الموحد (رقمه القومي بقى في السجل بكود T) مش بيظهر هنا
-    const inRecord = new Set(WS.base.filter(w => /^T\d+$/.test(String(w.tcode || w.code))).map(w => String(w.nid)));
-    const rows = WS.newAll.filter(x => !["rejected", "cancelled"].includes(x.status) && !(x.status !== "coded" && inRecord.has(String(x.nid || x.id)))
-      && !(x.status === "coded" && (x.decided_at?.seconds || 0) < Date.now() / 1000 - 30 * 86400))
-      .sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0));
-    $("w-new").innerHTML = rows.length ? rows.map(x => `<tr><td>${esc(x.name)}</td><td style="direction:ltr;text-align:right">${esc(x.nid)}</td><td>${esc(x.site)}</td><td>${esc(x.job)}</td>
-      <td>${x.role === "roster" ? "عامل في الكشف" : "بديل"}${x.no_card ? `<div class="c-s" style="font-size:12px;">من غير بطاقة</div>` : ""}</td><td style="direction:ltr;text-align:right">${esc(x.first_day || "")}</td><td>${ficheCell(x)}</td>
-      <td>${x.status === "coded" ? `<b>${esc(x.code || "")}</b>` : esc(typeLabel(x.type))}<div class="c-s" style="font-size:12px;">${x.status === "coded" ? "اتكوّد" : "مستني الـ HR"}</div></td>
-      <td class="row" style="gap:4px;">${x.status !== "coded" && canDecideSite(x.site) ? `<button class="btn danger small" data-nrej="${esc(x.id)}">رفض</button>` : ""}</td></tr>`).join("")
-      : `<tr><td colspan="9" class="muted">مفيش.</td></tr>`;
+    renderNew();
     renderRem();
   }, () => {});
   onSnapshot(bySites("sheet_removals"), snap => {
     WS.rem = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderRem();
   }, () => {});
+}
+// الفيش المتأخر زي الإيميل اليومي (daily_report.py — fiche_state): أي عامل جديد مش مرفوض، مارفعش الفيش ومالوش استثناء،
+// والمهلة (5 أيام شغل من أول يوم حضور) خلصت أو بتخلص النهارده أو بكرة
+function ficheLate(x) {
+  if (x.status === "rejected" || x.fiche || x.fiche_exception) return null;
+  const due = ficheDue(x.first_day); if (!due) return null;
+  const t = new Date(), today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  const left = Math.round((due - today) / 86400000);
+  return left <= 1 ? { due, left } : null;
+}
+$("w-new-fiche")?.addEventListener("change", () => renderNew());
+function renderNew() {
+  if (!WS.newAll) return;
+  const fOnly = $("w-new-fiche")?.checked;
+  let rows;
+  if (fOnly) {
+    rows = WS.newAll.filter(x => ficheLate(x)).sort((a, b) => ficheLate(a).due - ficheLate(b).due);
+    const over = rows.filter(x => ficheLate(x).left < 0).length;
+    $("w-new-fiche-n").textContent = `${over} فيش مهلته خلصت (الحضور موقوف لحد ما يترفع)، و${rows.length - over} مهلته بتخلص النهارده أو بكرة.`;
+  } else {
+    // اللي اتكوّد قبل السجل الموحد (رقمه القومي بقى في السجل بكود T) مش بيظهر هنا
+    const inRecord = new Set(WS.base.filter(w => /^T\d+$/.test(String(w.tcode || w.code))).map(w => String(w.nid)));
+    rows = WS.newAll.filter(x => !["rejected", "cancelled"].includes(x.status) && !(x.status !== "coded" && inRecord.has(String(x.nid || x.id)))
+      && !(x.status === "coded" && (x.decided_at?.seconds || 0) < Date.now() / 1000 - 30 * 86400))
+      .sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0));
+  }
+  $("w-new-fiche-n").classList.toggle("hidden", !fOnly);
+  $("w-new").innerHTML = rows.length ? rows.map(x => `<tr><td>${esc(x.name)}</td><td style="direction:ltr;text-align:right">${esc(x.nid)}</td><td>${esc(x.site)}</td><td>${esc(x.job)}</td>
+    <td>${x.role === "roster" ? "عامل في الكشف" : "بديل"}${x.no_card ? `<div class="c-s" style="font-size:12px;">من غير بطاقة</div>` : ""}</td><td style="direction:ltr;text-align:right">${esc(x.first_day || "")}</td><td>${ficheCell(x)}</td>
+    <td>${x.status === "coded" ? `<b>${esc(x.code || "")}</b>` : esc(typeLabel(x.type))}<div class="c-s" style="font-size:12px;">${x.status === "coded" ? "اتكوّد" : "مستني الـ HR"}</div></td>
+    <td class="row" style="gap:4px;">${x.status !== "coded" && canDecideSite(x.site) ? `<button class="btn danger small" data-nrej="${esc(x.id)}">رفض</button>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="9" class="muted">${fOnly ? "مفيش فيش متأخر." : "مفيش."}</td></tr>`;
 }
 // ===== جدول الأكواد الإنجليزي (الأدمن بس) =====
 const JC = { rows: [] };

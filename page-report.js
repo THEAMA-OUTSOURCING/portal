@@ -74,10 +74,19 @@ onAuthStateChanged(auth, async user => {
   loadHolidays();
 });
 // لينك من الإيميل اليومي (مثلاً ?tab=approve): يفتح التاب ده لو ظاهر للحساب، وإلا الصفحة بتفتح عادي
+// اعتماد الحضور من الإيميل: بيعرض على طول بنفس نافذة الإيميل (آخر 35 يوم). show=mismatch = الأيام اللي فيها عجز أو زيادة
+// ولسه مش معتمدة، وshow=late = الأيام المتأخرة عند المشرفين مفتوحة
 function openUrlTab() {
-  const want = new URLSearchParams(location.search).get("tab");
+  const want = new URLSearchParams(location.search).get("tab"), show = new URLSearchParams(location.search).get("show");
   const t = want && [...document.querySelectorAll(".tab")].find(x => x.dataset.tab === want && !x.classList.contains("hidden"));
-  if (t) t.click();
+  if (!t) return;
+  t.click();
+  if (want !== "approve") return;
+  const now = new Date();
+  $("a-from").value = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - MAIL_WINDOW));
+  if (show === "mismatch") { $("a-st").value = "open"; $("a-mm").checked = true; }
+  ASUM.openLate = show === "late";
+  $("a-go").onclick();
 }
 
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
@@ -660,25 +669,134 @@ function apState(d) {
   if (!dl) return `<span class="pill p-wait">مستني</span>`;
   return new Date() > dl ? `<span class="pill p-late">فات الميعاد</span>` : `<span class="pill p-wait">مستني — لحد ${fmt(dl)}</span>`;
 }
+// ===== الملخص اللي فوق الاعتماد: نفس حساب الإيميل اليومي (daily_report.py) =====
+const MAIL_WINDOW = 35;   // WINDOW_DAYS في الإيميل
+const LATE_BACK = 8;      // LATE_LOOKBACK: الأيام المتأخرة من 9 أيام فاتت لحد أول امبارح
+const ASUM = { openLate: false };
+// العجز والزيادة زي «حضور مؤكَّد يخالف العدد المطلوب»: القائمين بالشغل لكل وظيفة = الحاضر (والبديل في سطره) + البديل قدام الغايب
+// + التوقف والعطلة الرسمية، قصاد المطلوب. الجمعة والعطلة الرسمية: أي عدد لحد المطلوب مقبول (مفيش عجز)
+function mmOf(d, plan, hol) {
+  if (!plan) return { ok: false };
+  const per = {};
+  Object.values(d.entries || {}).forEach(e => {
+    if (e.s === "P" || (e.s === "A" && e.rep) || (e.s === "L" && (e.c === "ق" || e.c === "ط"))) { const j = e.job || "غير محدد"; per[j] = (per[j] || 0) + 1; }
+  });
+  const PA = alignPlan(plan, Object.keys(per));
+  const off = new Date(d.date + "T00:00:00").getDay() === 5 || !!hol[d.date];
+  let short = 0, over = 0; const parts = [];
+  [...new Set([...Object.keys(per), ...Object.keys(PA)])].sort().forEach(j => {
+    const p = PA[j], n = per[j] || 0;
+    if (p == null || n === p || (n < p && off)) return;
+    if (n < p) { short += p - n; parts.push(`${j}: ${n} من ${p} (عجز ${p - n})`); }
+    else { over += n - p; parts.push(`${j}: ${n} من ${p} (زيادة ${n - p})`); }
+  });
+  return { ok: true, short, over, parts };
+}
+function mmCell(d) {
+  const m = d._mm;
+  if (!m || !m.ok) return `<span class="muted" title="مقدرتش أقرا العدد المطلوب">—</span>`;
+  if (!m.short && !m.over) return `<span class="pill p-ok">مطابق</span>`;
+  return `<span class="pill p-late" title="${esc(m.parts.join("\n"))}">${[m.short ? `عجز ${m.short}` : "", m.over ? `زيادة ${m.over}` : ""].filter(Boolean).join(" · ")}</span>`;
+}
+const isMm = d => d._mm?.ok && (d._mm.short || d._mm.over);
+// الأيام المتأخرة عند المشرفين زي «أيام حضور متأخرة عن المهلة»: مواقع الكشوف المصورة، من 9 أيام فاتت لحد أول امبارح
+// (المهلة 9 الصبح بعد يومين — وقبل 9 الصبح الحساب زي إيميل امبارح). الجمعة مابتتحسبش للموقع اللي مابيشتغلش فيها، ولا العطلة الرسمية
+function lateOf(docs, site, hol) {
+  const now = new Date(), base = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() < 9 ? 1 : 0));
+  const by = {};
+  docs.forEach(d => { (by[d.site] = by[d.site] || {})[d.date] = d; });
+  const out = [];
+  ATT_SITES.filter(s => S.sites.includes(s) && (site === "*" || s === site)).forEach(s => {
+    const days = by[s] || {}, dates = Object.keys(days);
+    if (!dates.some(k => days[k].source !== "excel")) return;          // موقع مابيرفعش كشوف مصورة في الفترة
+    const first = dates.sort()[0], fri = dates.some(k => new Date(k + "T00:00:00").getDay() === 5);
+    for (let k = LATE_BACK + 1; k >= 2; k--) {
+      const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() - k), iso = ymd(dt);
+      if (iso < first || (dt.getDay() === 5 && !fri) || hol[iso]) continue;
+      const st = days[iso]?.status;
+      if (st === "reviewed" || st === "approved") continue;
+      out.push({ site: s, date: iso, wait: st === "confirmed" });
+    }
+  });
+  return out;
+}
+function renderSum() {
+  const box = $("a-sum"), all = AL.docs || [];
+  const rev = all.filter(d => d.status === "reviewed").length;
+  const mm = all.filter(d => d.status !== "approved" && isMm(d)).length;
+  const late = AL.late, lw = late ? late.filter(x => x.wait).length : 0;
+  const line = (n, t, sub, btn) => `<div class="row" style="align-items:center;gap:8px;margin:3px 0;"><b style="min-width:28px;font-size:16px;">${n}</b><span>${t}${sub ? ` <span class="muted">— ${sub}</span>` : ""}</span>${btn || ""}</div>`;
+  let h = `<div class="muted" style="margin-bottom:4px;">ملخص الفترة المعروضة (زي كروت الإيميل اليومي):</div>`;
+  h += line(rev, "أيام حضور مستنية اعتماد المحاسب", "", rev ? `<button class="btn sec small" data-sum="rev">اعرضهم</button>` : "");
+  h += line(mm, "أيام فيها عجز أو زيادة ولسه مش معتمدة", "", mm ? `<button class="btn sec small" data-sum="mm">اعرضهم</button>` : "");
+  if (late == null) h += line("؟", "أيام متأخرة عند المشرفين", `الفترة لازم تبدأ من ${dTxt(ymd(AL.needFrom))} أو قبلها عشان أحسبها`);
+  else {
+    h += line(late.length, "أيام حضور متأخرة عند المشرفين", late.length ? `منها ${late.length - lw} لسه ماترفعتش، و${lw} مستنية مراجعة الإقليمي` : "");
+    if (late.length) {
+      const bySite = {};
+      late.forEach(x => (bySite[x.site] = bySite[x.site] || []).push(x));
+      h += `<details id="a-late" ${ASUM.openLate ? "open" : ""} style="margin-top:4px;"><summary style="cursor:pointer;color:#185fa5;">الأيام المتأخرة بالموقع</summary>
+        <div class="tbl" style="margin-top:6px;max-height:none;"><table class="list" style="width:100%"><thead><tr><th>الموقع</th><th>لسه ماترفعش</th><th>مستني مراجعة الإقليمي</th></tr></thead><tbody>${Object.entries(bySite).map(([s, xs]) =>
+          `<tr><td>${esc(s)}</td><td>${xs.filter(x => !x.wait).map(x => esc(dTxt(x.date, { day: true }))).join("<br>") || "—"}</td><td>${xs.filter(x => x.wait).map(x => esc(dTxt(x.date, { day: true }))).join("<br>") || "—"}</td></tr>`).join("")}</tbody></table></div>
+        <p class="muted" style="margin-top:4px;">اللي لسه ماترفعش مالوش سطر في الجدول تحت (اليوم مااتعملش). اللي مستني الإقليمي بيظهر في الجدول لو اخترت الحالة «مستني الإقليمي».</p></details>`;
+    }
+  }
+  box.innerHTML = h; box.classList.remove("hidden");
+}
+$("a-sum").onclick = e => {
+  const k = e.target.dataset.sum; if (!k) return;
+  if (k === "rev") { $("a-st").value = "reviewed"; $("a-mm").checked = false; }
+  else { $("a-st").value = "open"; $("a-mm").checked = true; }
+  reFilter();
+};
 // ===== الاعتماد =====
-let A = [];
+// AL = كل الأيام اللي اتحمّلت (كل الحالات)، وA = المعروض بعد فلتر الحالة و«فيها عجز أو زيادة»
+let A = [], AL = {};
 $("a-go").onclick = async () => {
-  const from = $("a-from").value, to = $("a-to").value, st = $("a-st").value, site = $("a-site").value;
+  const from = $("a-from").value, to = $("a-to").value, site = $("a-site").value;
   show($("a-msg"), "info", "بيحمّل...");
   try {
-    A = (await fetchDays(from, to, site)).filter(d => !st || d.status === st).sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site));
-    $("a-list").innerHTML = A.length ? A.map((d, i) => {
-      const e = Object.values(d.entries || {}), reps = e.filter(x => x.rep).length, sup = e.filter(x => x.by === "sup").length;
-      return `<tr><td>${esc(d.site)}</td><td>${esc(dTxt(d.date, { day: true }))}</td><td>${esc(d.counts?.present ?? "")}</td><td>${esc(d.counts?.absent ?? "")}</td><td>${reps}</td><td>${sup}</td>
-        <td class="muted">${whoTag(d.confirmed_email, d.confirmed_by && d.confirmed_by === d.reviewed_by ? "الإقليمى" : "مشرف " + d.site)}${d.late ? ` <span class="pill p-late">متأخر</span>` : ""}${d.reviewed_email ? `<br>راجعه: ${whoTag(d.reviewed_email, "الإقليمى")}${d.review_late ? ` <span class="pill p-late">متأخر</span>` : ""}` : ""}</td>
-        <td>${apState(d)}${d.reopened_at && d.status === "confirmed" ? ` <span class="pill p-wait">اترجع للمشرف</span>` : ""}</td>
-        <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
-    }).join("") : `<tr><td colspan="9" class="muted">مفيش.</td></tr>`;
-    $("a-all").disabled = !A.some(canAp);
+    const docs = await fetchDays(from, to, site);
+    // العدد المطلوب لكل شهر في الفترة (محفوظ دقيقتين في shared.js) والعطلات — لو القراية فشلت العمود بيبقى «—»
+    const now = new Date(), base = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() < 9 ? 1 : 0));
+    const lFrom = new Date(base.getFullYear(), base.getMonth(), base.getDate() - LATE_BACK - 1), lTo = new Date(base.getFullYear(), base.getMonth(), base.getDate() - 2);
+    const hol = await holidaysFor(monthsBetween(from < ymd(lFrom) ? from : ymd(lFrom), to > ymd(lTo) ? to : ymd(lTo)));
+    const bases = {};
+    await Promise.all([...new Set(docs.map(d => d.date.slice(0, 7)))].map(async m => { try { bases[m] = await fetchPlanBase(m); } catch (e) { bases[m] = undefined; } }));
+    docs.forEach(d => {
+      const b = bases[d.date.slice(0, 7)];
+      let plan = null; try { plan = b === undefined ? null : sitePlan(b, d.date, d.site) || {}; } catch (e) {}
+      d._mm = mmOf(d, plan, hol);
+    });
+    AL = { docs, from, to, site, needFrom: lFrom, late: from <= ymd(lFrom) && to >= ymd(lTo) ? lateOf(docs, site, hol) : null };
+    renderSum();
+    renderA();
     hide($("a-msg"));
-    renderQ();
   } catch (e) { show($("a-msg"), "err", e.message); }
 };
+// الحالة و«فيها عجز أو زيادة» بيفلتروا اللي اتحمّل من غير قراية تانية (لو الفترة أو الموقع اتغيروا: «اعرض» من جديد)
+function reFilter() {
+  if (!AL.docs || AL.from !== $("a-from").value || AL.to !== $("a-to").value || AL.site !== $("a-site").value) return $("a-go").onclick();
+  renderA(true);
+}
+$("a-st").onchange = reFilter;
+$("a-mm").onchange = reFilter;
+// keep = فلترة بس (من غير قراية): التفاصيل المفتوحة بتفضل شغالة (A.cur وA.plan ... بيتنقلوا للقايمة الجديدة)
+function renderA(keep = false) {
+  const st = $("a-st").value, mmOnly = $("a-mm").checked, prev = A;
+  A = (AL.docs || []).filter(d => (!st || (st === "open" ? d.status !== "approved" : d.status === st)) && (!mmOnly || isMm(d)))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site));
+  if (keep) Object.keys(prev).filter(k => isNaN(k)).forEach(k => { A[k] = prev[k]; });
+  $("a-list").innerHTML = A.length ? A.map((d, i) => {
+    const e = Object.values(d.entries || {}), reps = e.filter(x => x.rep).length, sup = e.filter(x => x.by === "sup").length;
+    return `<tr><td>${esc(d.site)}</td><td>${esc(dTxt(d.date, { day: true }))}</td><td>${esc(d.counts?.present ?? "")}</td><td>${esc(d.counts?.absent ?? "")}</td><td>${reps}</td><td>${mmCell(d)}</td><td>${sup}</td>
+      <td class="muted">${whoTag(d.confirmed_email, d.confirmed_by && d.confirmed_by === d.reviewed_by ? "الإقليمى" : "مشرف " + d.site)}${d.late ? ` <span class="pill p-late">متأخر</span>` : ""}${d.reviewed_email ? `<br>راجعه: ${whoTag(d.reviewed_email, "الإقليمى")}${d.review_late ? ` <span class="pill p-late">متأخر</span>` : ""}` : ""}</td>
+      <td>${apState(d)}${d.reopened_at && d.status === "confirmed" ? ` <span class="pill p-wait">اترجع للمشرف</span>` : ""}</td>
+      <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
+  }).join("") : `<tr><td colspan="10" class="muted">مفيش${AL.docs?.length ? " — جرّب حالة تانية أو شيل «فيها عجز أو زيادة بس»" : ""}.</td></tr>`;
+  $("a-all").disabled = !A.some(canAp);
+  renderQ();
+}
 // ===== بحث عن عامل في الأيام المعروضة: حاضر ولا غايب، وساعاته، وحالة اليوم =====
 // بيدوّر في العامل نفسه، وفي البديل اللي اتسجل قدام غايب (rep)
 const qNorm = s => String(s ?? "").replace(/[\u064B-\u0652]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
