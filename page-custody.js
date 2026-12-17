@@ -263,6 +263,7 @@ function render() {
   const inRoster = new Set(S.roster.map(w => String(w.nid)));
   const gone = cy ? Object.values(S.docs).filter(d => !inRoster.has(String(d.nid)) && IT.some(i => hasItem(d.nid, i.id))) : [];
   $("left-card").classList.toggle("hidden", !gone.length);
+  const ln = $("left-n"); if (ln) ln.textContent = gone.length ? `(${gone.length})` : "";   // العدد باين والكارت مقفول
   $("left").innerHTML = gone.map(d => {
     const rem = S.removals[d.code], lv = S.leavers[d.nid];
     const when = lv ? `${esc(lv.reason)} ${esc(lv.date || "")}` : rem ? `اتشال ${rem.at?.toDate ? ymd(rem.at.toDate()) : ""} (${esc(rem.reason || "")} — مستني الـ HR)` : "مش في الكشف";
@@ -417,12 +418,13 @@ function exitOf(d, c) {
 }
 const repErr = e => show($("rep-msg"), "err", "مقدرتش أجيب التقرير: " + (e.code === "permission-denied" ? "مفيش صلاحية" : e.message));
 // extra = شيتات زيادة في نفس ملف الإكسيل: [{ head, rows, sheet }]
+// fold = عنوان: الجدول بيتقفل تحت العنوان ده (بيتفتح بالضغط) وزرار الإكسيل يفضل باين — للجدول الطويل (محمود 17-12)
 const tableHtml = (head, rows) => `<div style="overflow-x:auto;"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(r => `<tr>${r.map(c => `<td${typeof c === "number" ? ' class="num"' : /^\d{2}-\d{2}-\d{4}$/.test(c) ? ' style="white-space:nowrap"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;   // التاريخ 05-12-2026 في سطر واحد
-function repTable(head, rows, file, sheet, extra = []) {
+function repTable(head, rows, file, sheet, extra = [], fold = "") {
   S.repRows = { head, rows, file, sheet, extra };
-  return `<div class="row" style="justify-content:flex-end;margin-bottom:6px;"><button class="btn sec small" id="rep-xl">تنزيل Excel</button></div>
-    ${tableHtml(head, rows)}`;
+  const btn = `<div class="row" style="justify-content:flex-end;margin-bottom:6px;"><button class="btn sec small" id="rep-xl">تنزيل Excel</button></div>`;
+  return fold ? btn + `<details class="fold" id="rep-fold"><summary><h2>${fold}</h2></summary>${tableHtml(head, rows)}</details>` : btn + tableHtml(head, rows);
 }
 $("rep-out").addEventListener("click", async e => {
   if (e.target.id !== "rep-xl" || !S.repRows) return;
@@ -481,8 +483,9 @@ else $("rep-detail").onclick = async () => {
     if (!r.rows.length) { $("rep-out").innerHTML = miss + `<p class="muted">مفيش عمال في الكشوف دي.</p>`; return; }
     $("rep-out").innerHTML = miss
       + `<p class="muted" style="margin-bottom:6px;">كل عامل في الكشف دلوقتي، واللي لسه الأول. خانة الصنف: تاريخ الاستلام، أو «لسه»، أو «مقفول» = وظيفته وصلت للعدد المطلوب في المخطط فمش هيستلم، وفاضية = الصنف مش بتاع وظيفته. الإكسيل فيه شيت «الملخص» كمان.</p>`
-      + tableHtml(r.sumHead, r.sum) + `<h2 style="margin-top:12px;">بالعامل</h2>`
-      + repTable(r.head, r.rows, "تفصيلي العهدة", "التفصيلي", [{ head: r.sumHead, rows: r.sum, sheet: "الملخص" }]);
+      + tableHtml(r.sumHead, r.sum) + `<div style="margin-top:12px;"></div>`
+      + repTable(r.head, r.rows, "تفصيلي العهدة", "التفصيلي", [{ head: r.sumHead, rows: r.sum, sheet: "الملخص" }],
+          `بالعامل <span class="fold-n">(${r.rows.length} عامل — اضغط للعرض)</span>`);
   } catch (e) { $("rep-out").innerHTML = ""; repErr(e); }
 };
 

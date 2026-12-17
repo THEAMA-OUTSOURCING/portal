@@ -55,6 +55,14 @@ body.store .br{display:none !important;} body:not(.store) .st{display:none !impo
 .seg button.on{background:#fff;color:#1d2024;font-weight:600;}
 /* الوظايف والعمال */
 details.job{background:#fff;border-radius:16px;margin-bottom:10px;padding:0 14px;}
+/* الكروت المقفولة (محمود 17-12: «الصفحة كبيرة — خلي الكروت مقفولة وتتفتح لما يضغط عليها») — نفس شكل صفحة الاحتياج */
+details.fold>summary{list-style:none;cursor:pointer;user-select:none;}
+details.fold>summary::-webkit-details-marker{display:none;}
+details.fold>summary h2{display:flex;align-items:center;gap:6px;margin:0;}
+details.fold>summary h2::before{content:"";width:0;height:0;border-block:5px solid transparent;border-inline-end:7px solid currentColor;transition:transform .15s;}
+details.fold[open]>summary h2::before{transform:rotate(-90deg);}
+details.fold[open]>summary h2{margin-bottom:10px;}
+details.fold .fold-n{font-weight:400;font-size:13px;color:#6a6e75;}
 details.job>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:52px;cursor:pointer;}
 details.job>summary::-webkit-details-marker{display:none;}
 details.job>summary .t{flex:1;font-size:15px;font-weight:600;}
@@ -121,12 +129,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
     </div>
 
     <!-- المخزن العام (الأدمن بس): شراء، وصرف للفروع في اتجاه واحد -->
-    <div class="card st">
-      <h2>رصيد المخزن العام</h2>
+    <details class="card fold st">
+      <summary><h2>رصيد المخزن العام</h2></summary>
       <div style="overflow-x:auto;"><table><thead><tr><th>الصنف</th><th>المقاس</th><th class="num">الرصيد</th></tr></thead><tbody id="sto-bal"></tbody></table></div>
-    </div>
-    <div class="card st">
-      <h2>شراء / رصيد بداية</h2>
+    </details>
+    <details class="card fold st">
+      <summary><h2>شراء / رصيد بداية — وصرف لفرع</h2></summary>
       <div class="row">
         <label class="f">الصنف<select id="sb-item" class="itsel"><option value="shoe">سيفتي</option><option value="tshirt">تيشرت (بالقطعة)</option><option value="vest">فيست</option></select></label>
         <label class="f">المقاس<select id="sb-size"></select></label>
@@ -145,24 +153,23 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       </div>
       <p class="muted" style="margin-top:6px;">الكمية بتنقص من المخزن العام وتزيد في مخزون الفرع مع بعض. الصرف في اتجاه واحد بس.</p>
       <div class="msg" id="so-msg" role="status" aria-live="polite"></div>
-    </div>
-    <div class="card st">
+    </details>
+    <details class="card fold st">
+      <summary><h2>فين المخزون</h2></summary>
       <div class="row" style="justify-content:space-between;align-items:center;">
-        <h2 style="margin:0;">فين المخزون</h2>
+        <p class="muted" style="margin:0;">رصيد المخزن العام وكل فرع (اللي اتسلم للفرع ناقص اللي اتوزع على العمال).</p>
         <button class="btn sec small" id="where-go">اعرض</button>
       </div>
-      <p class="muted">رصيد المخزن العام وكل فرع (اللي اتسلم للفرع ناقص اللي اتوزع على العمال).</p>
       <div id="where-out" style="margin-top:8px;"></div>
-    </div>
-    <div class="card st">
-      <details><summary class="muted" style="cursor:pointer;">سجل حركات المخزن العام</summary>
-        <div style="overflow-x:auto;"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>الصنف</th><th>المقاس</th><th class="num">العدد</th><th>ملاحظة</th></tr></thead><tbody id="sto-log"></tbody></table></div>
-      </details>
-    </div>
+    </details>
+    <details class="card fold st">
+      <summary><h2>سجل حركات المخزن العام</h2></summary>
+      <div style="overflow-x:auto;"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>الصنف</th><th>المقاس</th><th class="num">العدد</th><th>ملاحظة</th></tr></thead><tbody id="sto-log"></tbody></table></div>
+    </details>
 
     <!-- الأدمن: الدورة والمخزون -->
-    <div class="card hidden br" id="admin-card">
-      <h2>الدورة والمخزون (ادمن)</h2>
+    <details class="card fold hidden br" id="admin-card">
+      <summary><h2>الدورة والمخزون (ادمن)</h2></summary>
       <div class="row">
         <label class="f">بداية الدورة<input type="month" id="cy-start"></label>
         <span class="muted" id="cy-end" style="padding-bottom:10px;"></span>
@@ -180,7 +187,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       <details style="margin-top:8px;"><summary class="muted" style="cursor:pointer;">سجل الدفعات</summary>
         <div style="overflow-x:auto;"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>المقاس</th><th class="num">العدد</th><th>ملاحظة</th></tr></thead><tbody id="st-log"></tbody></table></div>
       </details>
-    </div>
+    </details>
 
     <div class="card br">
       <div class="sum" id="sum"></div>
@@ -197,15 +204,15 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
     <div class="msg br" id="w-msg" role="status" aria-live="polite"></div>
     <div id="jobs" class="br"></div>
 
-    <div class="card left hidden br" id="left-card">
-      <h2>خرجوا ومعاهم عهدة الدورة دي</h2>
+    <details class="card fold left hidden br" id="left-card">
+      <summary><h2>خرجوا ومعاهم عهدة الدورة دي <span class="fold-n" id="left-n"></span></h2></summary>
       <p class="muted">مش في الكشف دلوقتي. لو رجّع القطعة دوس «رجّع» عشان ترجع للمخزون وتتسلم لعامل تاني.</p>
       <div id="left"></div>
-    </div>
+    </details>
 
     <!-- التقارير: الأدمن والمحاسب والـ HR والمشاهد والإقليمي (فروعهم) — و«تفصيلي العهدة» بس لمشرف الموقع (فروعه) -->
-    <div class="card hidden br" id="rep-card">
-      <h2>تقارير العُهد</h2>
+    <details class="card fold hidden br" id="rep-card">
+      <summary><h2>تقارير العُهد</h2></summary>
       <div class="row">
         <label class="f" style="flex:1;min-width:170px;">الفروع<select id="rep-scope"><option value="one">الفرع المختار فوق</option><option value="all">كل فروعي</option></select></label>
         <button class="btn sec" id="rep-detail">تفصيلي العهدة</button>
@@ -215,10 +222,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       </div>
       <div class="msg" id="rep-msg" role="status" aria-live="polite"></div>
       <div id="rep-out" style="margin-top:10px;"></div>
-    </div>
+    </details>
   </div>
 </div>
 
-<script type="module" src="page-custody.js?v=20261217a"></script>
+<script type="module" src="page-custody.js?v=20261217b"></script>
 </body>
 </html>
