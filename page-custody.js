@@ -73,7 +73,10 @@ onAuthStateChanged(auth, async user => {
   // يعلّم: الأدمن والمشرف (مش الإقليمي). الباقي مشاهدة بس
   S.canEdit = S.admin || (role === "supervisor" && !regional);
   S.reports = ["admin", "hr", "accountant", "viewer"].includes(role) || regional;
-  $("rep-card").classList.toggle("hidden", !S.reports);
+  // «تفصيلي العهدة» كمان لمشرف الموقع على فروعه — هو اللي بيسلّم وبيتابع اللي لسه (محمود 17-12). باقي التقارير لأ.
+  S.detail = S.reports || role === "supervisor";
+  $("rep-card").classList.toggle("hidden", !S.detail);
+  ["rep-needs", "rep-left", "rep-log"].forEach(id => $(id)?.classList.toggle("hidden", !S.reports));
   $("rep-out").innerHTML = ""; hide($("rep-msg"));
   $("who").textContent = role === "admin" ? "ادمن"
     : role === "supervisor" ? (mySites ? (regional ? "الاقليمى" : "مشرف " + mySites.join("، ")) : "مشرف " + SHARQIA) + (regional ? " — مشاهدة" : "")
@@ -119,15 +122,34 @@ function openSite() {
 }
 
 // ===== الحسابات =====
-const key = item => S.cycle ? S.cycle.start + "__" + item : null;
-const hasItem = (nid, item) => { const k = key(item); const e = k && S.docs[nid]?.issues?.[k]; return !!(e && !e.returned_at); };
+// حالة العهدة في فرع — نفس الحساب للشاشة (S) ولتقرير «تفصيلي العهدة» (loadSite)، عشان الأرقام ماتختلفش.
+// d = { site, cycle, roster, docs: { الرقم القومي: مستند العهدة }, plan }
 const jobOf = w => w.job || "بدون وظيفة";
-const capOf = job => capIn(S.plan, S.roster, job);
-const givenIn = (job, item) => S.roster.filter(w => jobOf(w) === job && hasItem(w.nid, item)).length;
-// الصنف اتقفل للوظيفة: اللي استلموه وصلوا للمطلوب
-const full = (job, item) => { const c = capOf(job); return c != null && givenIn(job, item) >= c; };
-// العامل لسه مستني الصنف ده: بتاع وظيفته، ما استلموش، والتسليم مش مقفول
-const waits = (w, item) => gets(S.site, w, item) && !hasItem(w.nid, item) && !full(jobOf(w), item);
+function custodyOf(d) {
+  const key = item => d.cycle ? d.cycle.start + "__" + item : null;
+  const issue = (nid, item) => { const k = key(item), e = k && d.docs[nid]?.issues?.[k]; return e && !e.returned_at ? e : null; };
+  const has = (nid, item) => !!issue(nid, item);
+  const cap = job => capIn(d.plan, d.roster, job);
+  const given = (job, item) => d.roster.filter(w => jobOf(w) === job && has(w.nid, item)).length;
+  // الصنف اتقفل للوظيفة: اللي استلموه وصلوا للمطلوب
+  const full = (job, item) => { const c = cap(job); return c != null && given(job, item) >= c; };
+  // العامل لسه مستني الصنف ده: بتاع وظيفته، ما استلموش، والتسليم مش مقفول
+  const waits = (w, item) => gets(d.site, w, item) && !has(w.nid, item) && !full(jobOf(w), item);
+  // حالة العامل: all = استلم كل أصناف وظيفته · none = ما استلمش حاجة ومستني · some = استلم جزء ومستني الباقي
+  //               shut = فاضله أصناف بس التسليم اتقفل لوظيفته (الكشف أكتر من المطلوب)
+  const status = w => {
+    const IT = itemsFor(d.site, w.job), got = IT.filter(i => has(w.nid, i.id)).length;
+    return got === IT.length ? "all" : !IT.some(i => waits(w, i.id)) ? "shut" : got ? "some" : "none";
+  };
+  return { key, issue, has, cap, given, full, waits, status };
+}
+const C = () => custodyOf(S);
+const key = item => C().key(item);
+const hasItem = (nid, item) => C().has(nid, item);
+const capOf = job => C().cap(job);
+const givenIn = (job, item) => C().given(job, item);
+const full = (job, item) => C().full(job, item);
+const waits = (w, item) => C().waits(w, item);
 function stockOf(item) {
   const got = S.stock.filter(s => s.item === item).reduce((a, s) => a + (Number(s.qty) || 0), 0);
   let out = 0;
@@ -187,8 +209,9 @@ function render() {
 
   // الفلتر
   // «ما استلمش حاجة» = مفيش ولا قطعة · «ناقصه حاجة» = فاضله قطعة واحدة على الأقل
-  const noneOf = w => itemsFor(S.site, w.job).every(i => !hasItem(w.nid, i.id)) && itemsFor(S.site, w.job).some(i => waits(w, i.id)),
-        someMissing = w => itemsFor(S.site, w.job).some(i => waits(w, i.id));
+  const stOf = C().status;   // نفس حالة «تفصيلي العهدة»
+  const noneOf = w => stOf(w) === "none",
+        someMissing = w => stOf(w) === "none" || stOf(w) === "some";
   $("f-all").textContent = `الكل (${S.roster.length})`;
   $("f-none").textContent = `ما استلمش حاجة (${S.roster.filter(noneOf).length})`;
   $("f-wait").textContent = `ناقصه حاجة (${S.roster.filter(someMissing).length})`;
@@ -393,23 +416,75 @@ function exitOf(d, c) {
   return { exitDate: "", why: "مش في الكشف" };
 }
 const repErr = e => show($("rep-msg"), "err", "مقدرتش أجيب التقرير: " + (e.code === "permission-denied" ? "مفيش صلاحية" : e.message));
-function repTable(head, rows, file, sheet) {
-  S.repRows = { head, rows, file, sheet };
+// extra = شيتات زيادة في نفس ملف الإكسيل: [{ head, rows, sheet }]
+const tableHtml = (head, rows) => `<div style="overflow-x:auto;"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${r.map(c => `<td${typeof c === "number" ? ' class="num"' : /^\d{2}-\d{2}-\d{4}$/.test(c) ? ' style="white-space:nowrap"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;   // التاريخ 05-12-2026 في سطر واحد
+function repTable(head, rows, file, sheet, extra = []) {
+  S.repRows = { head, rows, file, sheet, extra };
   return `<div class="row" style="justify-content:flex-end;margin-bottom:6px;"><button class="btn sec small" id="rep-xl">تنزيل Excel</button></div>
-    <div style="overflow-x:auto;"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(r => `<tr>${r.map(c => `<td${typeof c === "number" ? ' class="num"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    ${tableHtml(head, rows)}`;
 }
 $("rep-out").addEventListener("click", async e => {
   if (e.target.id !== "rep-xl" || !S.repRows) return;
-  const { head, rows, file, sheet } = S.repRows;
+  const { head, rows, file, sheet, extra = [] } = S.repRows;
   let XLSX; try { XLSX = await loadXlsx(); } catch (er) { return show($("rep-msg"), "err", er.message); }
-  const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
-  ws["!cols"] = head.map((h, i) => ({ wch: Math.max(10, ...rows.map(r => String(r[i] ?? "").length + 2)) }));
-  ws["!views"] = [{ RTL: true }];
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, ws, sheet);
+  [{ head, rows, sheet }, ...extra].forEach(t => {
+    const ws = XLSX.utils.aoa_to_sheet([t.head, ...t.rows]);
+    ws["!cols"] = t.head.map((h, i) => ({ wch: Math.max(10, String(h).length + 2, ...t.rows.map(r => String(r[i] ?? "").length + 2)) }));
+    ws["!views"] = [{ RTL: true }];
+    XLSX.utils.book_append_sheet(wb, ws, t.sheet);
+  });
   XLSX.writeFile(wb, file + " " + ymd(new Date()) + ".xlsx");
 });
+
+// تفصيلي العهدة (محمود 17-12): كل عامل في الكشف — استلم إيه وبتاريخه، وفاضله إيه — عشان متابعة اللي لسه ما استلمش.
+// خانة الصنف: تاريخ الاستلام / «لسه» / «مقفول» (وظيفته وصلت للمطلوب في المخطط) / فاضية (الصنف مش بتاع وظيفته).
+// الحالة من custodyOf — نفس فلاتر الشاشة («ما استلمش حاجة» = none، و«ناقصه حاجة» على الشاشة = none + some).
+const ST_AR = { none: "ما استلمش حاجة", some: "استلم جزء", shut: "مقفول — المطلوب كمل", all: "استلم كله" };
+const ST_ORDER = ["none", "some", "shut", "all"];
+const dmy = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(s || ""); };
+function detailReport(data, now) {
+  const rows = [], sum = [], noCycle = [];
+  // عمود لكل صنف بيتسلم في فرع واحد على الأقل من الفروع اللي في التقرير (الشرقية لوحدها مالهاش فيست)
+  const IT = ITEMS.filter(i => data.some(d => d.cycle && itemsOf(d.site).some(x => x.id === i.id)));
+  data.forEach(d => {
+    if (!d.cycle) { noCycle.push(d.site); return; }
+    const c = custodyOf({ ...d, docs: Object.fromEntries(d.docs.map(x => [String(x.nid), x])) });
+    const n = { none: 0, some: 0, shut: 0, all: 0 }; let bad = 0;
+    d.roster.forEach(w => {
+      const st = c.status(w), ok = validNid(w.nid); n[st]++; if (!ok) bad++;
+      const size = item => !gets(d.site, w, item) ? "" : String(w[item] || "") || "ما سجلش";
+      // الحالة جنب الاسم — هي اللي بتتابع بيها (ومن غير ما تسحب الجدول على الموبايل)
+      rows.push([d.site, jobOf(w), w.name || "", ST_AR[st], w.code || "", String(w.nid || ""), size("shoe"), size("tshirt"),
+        ...IT.map(i => !gets(d.site, w, i.id) ? "" : c.has(w.nid, i.id) ? dmy(c.issue(w.nid, i.id).at) : c.waits(w, i.id) ? "لسه" : "مقفول"),
+        ok ? "" : "الرقم القومي ناقص — مينفعش يتعلّم", st]);
+    });
+    sum.push([d.site, `${monthAr(d.cycle.start)} ← ${monthAr(d.cycle.end)}${now > d.cycle.end ? " (خلصت)" : ""}`, d.roster.length, n.none, n.some, n.shut, n.all, bad]);
+  });
+  const ar = (a, b) => String(a).localeCompare(String(b), "ar");
+  rows.sort((a, b) => ST_ORDER.indexOf(a[a.length - 1]) - ST_ORDER.indexOf(b[b.length - 1]) || ar(a[0], b[0]) || ar(a[1], b[1]) || ar(a[2], b[2]));
+  rows.forEach(r => r.pop());
+  sum.sort((a, b) => ar(a[0], b[0]));
+  if (sum.length > 1) sum.push(["الإجمالي", "", ...[2, 3, 4, 5, 6, 7].map(j => sum.reduce((t, r) => t + r[j], 0))]);
+  return {
+    head: ["الفرع", "الوظيفة", "الاسم", "الحالة", "الكود", "الرقم القومى", "مقاس السيفتي", "مقاس التيشرت", ...IT.map(i => i.ar + (i.pieces > 1 ? " ×" + i.pieces : "")), "ملاحظة"],
+    rows, sumHead: ["الفرع", "الدورة", "عمال الكشف", ST_AR.none, ST_AR.some, ST_AR.shut, ST_AR.all, "رقمه القومي ناقص"], sum, noCycle };
+}
+// الصفحة جت قديمة من الكاش (قبل زرار «تفصيلي العهدة») والسكريبت جديد: بنحمّلها من جديد مرة واحدة
+if (!$("rep-detail")) { try { if (!sessionStorage.getItem("custody-reload-detail")) { sessionStorage.setItem("custody-reload-detail", "1"); location.reload(); } } catch (e) {} }
+else $("rep-detail").onclick = async () => {
+  hide($("rep-msg")); $("rep-out").innerHTML = `<p class="muted">بيتحمل…</p>`;
+  try {
+    const r = detailReport(await Promise.all(repSites().map(s => loadSite(s, false))), ym(new Date()));
+    const miss = r.noCycle.length ? `<p class="muted" style="margin-bottom:6px;">مفيش دورة لسه (مش في التقرير): ${esc(r.noCycle.join("، "))}.</p>` : "";
+    if (!r.rows.length) { $("rep-out").innerHTML = miss + `<p class="muted">مفيش عمال في الكشوف دي.</p>`; return; }
+    $("rep-out").innerHTML = miss
+      + `<p class="muted" style="margin-bottom:6px;">كل عامل في الكشف دلوقتي، واللي لسه الأول. خانة الصنف: تاريخ الاستلام، أو «لسه»، أو «مقفول» = وظيفته وصلت للعدد المطلوب في المخطط فمش هيستلم، وفاضية = الصنف مش بتاع وظيفته. الإكسيل فيه شيت «الملخص» كمان.</p>`
+      + tableHtml(r.sumHead, r.sum) + `<h2 style="margin-top:12px;">بالعامل</h2>`
+      + repTable(r.head, r.rows, "تفصيلي العهدة", "التفصيلي", [{ head: r.sumHead, rows: r.sum, sheet: "الملخص" }]);
+  } catch (e) { $("rep-out").innerHTML = ""; repErr(e); }
+};
 
 // 1) احتياجات الدورة الجاية: كل اللي في الكشف دلوقتي هياخد جديد، ناقص اللي في المخزن من نفس المقاس
 $("rep-needs").onclick = async () => {
