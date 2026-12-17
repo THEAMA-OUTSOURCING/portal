@@ -1172,7 +1172,7 @@ async function mcReadMap(e) {
     const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array" });
     const map = new Map();
     wb.SheetNames.forEach(n => {
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: "", raw: false });
+      const rows = XLSX.utils.sheet_to_json(plainCells(wb.Sheets[n]), { header: 1, defval: "", raw: false });   // الرقم القومي ورقم الشهادة كاملين
       const hi = rows.slice(0, 8).findIndex(r => r.some(v => /كود/.test(v)) && r.some(v => /الشهادة|الرقم الوظيفي|cert/i.test(v)));
       if (hi < 0) return;
       const H = rows[hi].map(mcNorm), at = re => H.findIndex(h => re.test(h));
@@ -1677,6 +1677,24 @@ $("sw-send")?.addEventListener("click", async () => {
   show($("sw-msg"), fail.length ? "warn" : "ok", (sent ? swDone(sent, filled, hr) : "") + (fail.length ? ` و${fmt(fail.length)} ماتبعتوش (السبب في الجدول).` : ""));
 });
 // رفع من إكسيل
+// الإكسيل بيعرض الرقم الطويل في الخانة العادية (General) بالشكل العلمي: الرقم القومي 29901011234567 بيظهر 2.9901E+13،
+// والتاريخ بشكل الجهاز (12/17/26). القراية بالنص اللي ظاهر (raw: false) كانت بتاخد ده زي ما هو، فالرقم القومي يبقى 7 أرقام
+// ويترفض («لازم 14 رقم»)، والعامل مايتلاقاش بالرقم القومي فيتعامل كجديد («الاسم لازم رباعي») — شكوى الـ HR 17-12.
+// قبل القراية: الرقم الصحيح الطويل أو المعروض علمي ← الرقم كامل، والتاريخ ← 2026-12-17. باقي الخانات زي ما هي.
+function plainCells(ws) {
+  const iso = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  for (const k of Object.keys(ws)) {
+    if (k[0] === "!") continue;
+    const c = ws[k];
+    if (c.t === "n" && Number.isInteger(c.v) && (Math.abs(c.v) >= 1e11 || /e/i.test(String(c.w ?? "")))) c.w = String(c.v);
+    else if (c.t === "d" && c.v instanceof Date && !isNaN(c.v)) {
+      // التاريخ بيرجع من المكتبة بفرق التوقيت — بنقرّبه لأقرب يوم (زي xl-attendance.js)
+      const u = new Date(Math.round((c.v.getTime() - c.v.getTimezoneOffset() * 60000) / 864e5) * 864e5);
+      c.w = iso(u.getUTCFullYear(), u.getUTCMonth() + 1, u.getUTCDate());
+    }
+  }
+  return ws;
+}
 function nidCheck(nid) {
   if (!/^[23]\d{13}$/.test(nid)) return "الرقم القومي لازم 14 رقم ويبدأ بـ 2 أو 3";
   const y = (nid[0] === "2" ? 1900 : 2000) + +nid.slice(1, 3), m = +nid.slice(3, 5), d = +nid.slice(5, 7);
@@ -1692,7 +1710,7 @@ $("w-file")?.addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
     const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array", cellDates: true });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+    const rows = XLSX.utils.sheet_to_json(plainCells(wb.Sheets[wb.SheetNames[0]]), { defval: "", raw: false });   // الرقم القومي كامل والتاريخ 2026-12-17
     const col = (r, ...names) => { for (const n of names) { const k = Object.keys(r).find(k => norm(k) === n); if (k !== undefined && norm(r[k])) return norm(r[k]); } return ""; };
     const byCode = Object.fromEntries(WS.base.map(w => [String(w.code).toUpperCase(), w]));
     const openAll = await openEvsAll();   // العامل اللي عليه طلب خروج أو تغيير مستني: سطره مابيتبعتش
@@ -1730,7 +1748,10 @@ $("w-file")?.addEventListener("change", async e => {
       if (type === cur.type && job === cur.job && site === cur.site) { same++; return; }
       const op = (openAll[recCode(w)] || [])[0];
       if (op) { problems.push(`سطر ${i + 2}: ${w.code} ${w.name} — عليه طلب ${evDesc(op)} لسه مستني الـ HR`); return; }
-      WS.pending.push({ w, cur, type, job, site, from: col(r, "ساري من") || today(), note: col(r, "ملاحظة") });
+      // «ساري من»: تاريخ الإكسيل أو مكتوب 17-12-2026 / 2026-12-17 — غير كده السطر بيترفض هنا (قبل كده كان بيترفض وقت الحفظ)
+      const fromIn = col(r, "ساري من"), from = fromIn ? swDay(fromIn) : today();
+      if (!from) { problems.push(`سطر ${i + 2}: ${w.code} ${w.name} — «ساري من» مش تاريخ مفهوم (${fromIn}) — اكتبه زي 17-12-2026`); return; }
+      WS.pending.push({ w, cur, type, job, site, from, note: col(r, "ملاحظة") });
     });
     // عمال على نفس المواقع في البوابة ومش في الشيت (مش بيتغيروا، للمعلومة بس)
     const seen = new Set(rows.map(r => col(r, "الكود", "كود الموظف", "code").toUpperCase()).filter(Boolean));

@@ -1,5 +1,5 @@
 // page-hr.js — سكريبت صفحة hr.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
+import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, enDigits, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
 import { absStart } from './absence.js?v=20261206a';   // تاب «الغياب» (تقرير الغياب — 6-12)
@@ -118,7 +118,7 @@ const pad2 = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
 function toISO(v) {
   if (v instanceof Date && !isNaN(v)) { const u = new Date(Math.round((v.getTime() - v.getTimezoneOffset() * 60000) / 864e5) * 864e5); return u.getUTCFullYear() + "-" + pad2(u.getUTCMonth() + 1) + "-" + pad2(u.getUTCDate()); }
-  const t = String(v ?? "").trim(); let m;
+  const t = enDigits(v).trim(); let m;   // ١٧/١٢/٢٠٢٦ بالأرقام العربي كمان
   if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return m[1] + "-" + pad2(m[2]) + "-" + pad2(m[3]);
   if ((m = t.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))) return m[3] + "-" + pad2(m[2]) + "-" + pad2(m[1]);   // يوم/شهر/سنة
   return "";
@@ -210,7 +210,8 @@ $("xf").onchange = async () => {
     const bad = [];
     rows.forEach((r, i) => {
       if (!r.some(v => String(v).trim())) return;
-      const nid = String(r[2]).replace(/\D/g, ""), code = String(r[3]).trim(), [type, kind, sk] = kindOf(String(r[5])), from = toISO(r[6]), to = toISO(r[7]) || from;
+      // الأرقام العربي (٢٩٩… منسوخة من واتساب مثلاً) ← إنجليزي قبل ما نشيل أي حاجة مش رقم — \D بيمسحها (شكوى الـ HR 17-12)
+      const nid = enDigits(r[2]).replace(/\D/g, ""), code = enDigits(r[3]).trim(), [type, kind, sk] = kindOf(String(r[5])), from = toISO(r[6]), to = toISO(r[7]) || from;
       const cause = String(r[9] ?? "").trim(), hospital = String(r[10] ?? "").trim();
       const row = { source: "excel_hr", company: String(r[0]).trim(), loc: String(r[1]).trim(), nid, code, name: String(r[4]).trim(), type, kind, type_ar: sk === "injury" ? "إصابة عمل" : TY[type],
         from, to, days: String(workDays(from, to)), reason: String(r[8]).trim() };
