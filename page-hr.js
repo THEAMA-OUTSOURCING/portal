@@ -1131,8 +1131,18 @@ function wqEdits(card, e) {
   });
   return upd;
 }
-function wqCheck(e, upd) {
+// save = «حفظ التعديل» (22-12): بيتراجع اللي اتغيّر بس، والناقص (زي التليفون في طلبات رفع الحضور) بيتطلب وقت الاعتماد
+function wqCheck(e, upd, save = false) {
   const x = { ...e, ...upd };
+  if (save && x.kind === "hire") {
+    if ("name" in upd && nameParts(x.name) < 4) return "الاسم لازم يكون رباعي على الأقل.";
+    if ("nid" in upd && !/^[23][0-9]{13}$/.test(x.nid || "")) return "الرقم القومي لازم 14 رقم.";
+    if ("phone" in upd && !/^01[0125][0-9]{8}$/.test(x.phone || "")) return "التليفون لازم 11 رقم ويبدأ بـ 01.";
+    if ("first_day" in upd && !/^\d{4}-\d{2}-\d{2}$/.test(x.first_day || "")) return "اختار أول يوم.";
+    if ("job" in upd && !wqJobs(x).includes(x.job)) return "اختار الوظيفة من القايمة.";
+    if ("type" in upd && !wqTypes(x).includes(x.type)) return x.type ? typeErr(wqSite(x)) : "اختار النوع.";
+    return "";
+  }
   if (x.kind === "hire") {
     if (nameParts(x.name) < 4) return "الاسم لازم يكون رباعي على الأقل.";
     if (!/^[23][0-9]{13}$/.test(x.nid || "")) return "الرقم القومي لازم 14 رقم.";
@@ -1178,11 +1188,11 @@ $("wq-list").onclick = async ev => {
       data = { ...upd, status: "rejected", decision_note: why, ...meta };
     }
   } else {
-    const bad = wqCheck(e, upd); if (bad) return show($("wq-msg"), "err", bad);
+    const bad = wqCheck(e, upd, !!ds.wqsave); if (bad) return show($("wq-msg"), "err", bad);
     if (e.kind === "hire") {   // القسم: لازم يتختار لو الوظيفة ليها أقسام في الموقع
       const secs = wqSecs(e, upd.job ?? e.job), v = card.querySelector("[data-wsec]")?.value || "";
-      if (secs.length && !secs.includes(v)) return show($("wq-msg"), "err", "اختار القسم.");
-      secPick = secs.length && v !== wqSecNow(e) ? v : "";
+      if (!ds.wqsave && secs.length && !secs.includes(v)) return show($("wq-msg"), "err", "اختار القسم.");
+      secPick = secs.includes(v) && v !== wqSecNow(e) ? v : "";
     }
     if (ds.wqsave) { if (!Object.keys(upd).length && !secPick) return show($("wq-msg"), "info", "مفيش تعديل."); data = Object.keys(upd).length ? { ...upd, status: "pending" } : null; }
     else data = { ...upd, status: "approved", ...meta };
@@ -1199,7 +1209,7 @@ $("wq-list").onclick = async ev => {
     }
     if (!ds.wqsave) { WQ.sel = null; wqRender(); }
     show($("wq-msg"), "ok", ds.wqno ? "اترفض — المشرف هيشوف السبب." : ds.wqret ? "تم رده للمشرف — هيوصله إشعار بالناقص، والطلب هيرجعلك «مستني» أول ما يستكمل."
-      : ds.wqsave ? "اتحفظ التعديل."
+      : ds.wqsave ? "اتحفظ التعديل." + (e.kind === "hire" && !(upd.phone ?? e.phone) ? " التليفون لسه ناقص — هيتطلب وقت الاعتماد." : "")
       : e.kind === "hire" ? "تم الاعتماد — الكود هيطلع خلال ثواني (هيظهر في «اتنفذ» وفي «بيانات العمال ← أكواد جديدة»)." : "تم الاعتماد — هيتسجل في السجل خلال ثواني.");
     if (secErr) show($("wq-msg"), "warn", $("wq-msg").textContent + secErr);
   } catch (err) { ev.target.disabled = false; show($("wq-msg"), "err", "ماتحفظش: " + (err.code === "permission-denied" ? "مش مسموح (يمكن الطلب مش من فروعك، أو اتعدل من حد تاني)." : err.message)); }

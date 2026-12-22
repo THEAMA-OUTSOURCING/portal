@@ -93,7 +93,8 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   document.querySelectorAll("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== t.dataset.tab));
 });
-$("r-kind").onchange = () => { S.report = null; $("r-out").classList.add("hidden"); $("r-print").disabled = true; $("r-xlsx").disabled = true; };
+const clearReport = () => { S.report = null; $("r-out").classList.add("hidden"); $("r-print").disabled = true; $("r-xlsx").disabled = true; };
+$("r-kind").onchange = clearReport;
 $("r-mode").onchange = () => {
   const c = $("r-mode").value === "custom";
   $("r-month-w").classList.toggle("hidden", c); $("r-from-w").classList.toggle("hidden", !c); $("r-to-w").classList.toggle("hidden", !c);
@@ -122,10 +123,10 @@ $("fp-go").onclick = async () => {
     const all = (await fetchDays(from, to, "*")).filter(d => sites.includes(d.site));
     const days = all.filter(d => d.status === "approved"), notApp = all.filter(d => d.status !== "approved");
     if (!days.length) return show($("fp-msg"), "warn", "مفيش أيام معتمدة في الفترة دي." + (notApp.length ? ` (فيه ${cnt(notApp.length, "يوم")} لسه ${notApp.length === 1 ? "مش معتمد" : "مش معتمدين"})` : ""));
-    let jc = []; try { const d = await getDoc(doc(db, ...JC_DOC)); jc = d.exists() ? d.data().rows || [] : []; } catch (e) {}
+    let jc = []; try { const d = await getDoc(doc(db, ...JC_DOC)); jc = d.exists() ? d.data().rows || [] : []; } catch (e) { netStop(e); }
     const cmap = codeMap(jc), secs = {};
-    await Promise.all(sites.map(async s => { try { const o = await getDoc(doc(db, "sheet_order", s)); secs[s] = o.exists() ? o.data().sections || {} : {}; } catch (e) { secs[s] = {}; } }));
-    const hol = await holidaysFor(monthsBetween(from, to));
+    await Promise.all(sites.map(async s => { try { const o = await getDoc(doc(db, "sheet_order", s)); secs[s] = o.exists() ? o.data().sections || {} : {}; } catch (e) { netStop(e); secs[s] = {}; } }));
+    const hol = await holidaysFor(monthsBetween(from, to), true);
     const dates = []; for (let d = new Date(from + "T00:00:00"); ymd(d) <= to; d.setDate(d.getDate() + 1)) dates.push(ymd(d));
     const off = d => new Date(d + "T00:00:00").getDay() === 5 || !!hol[d];
     const rows = {};
@@ -163,13 +164,14 @@ $("fp-go").onclick = async () => {
     if (noNid.length) warn.push(`${cnt(noNid.length, "عامل")} من غير رقم قومى صحيح: ` + noNid.slice(0, 10).join("، "));
     show($("fp-msg"), warn.length ? "warn" : "ok", `اتصدّر ${cnt(list.length, "عامل")} × ${cnt(dates.length, "يوم")}.` + (warn.length ? "\n" + warn.join("\n") : ""));
     $("fp-msg").style.whiteSpace = "pre-line";
-  } catch (er) { show($("fp-msg"), "err", "ماتصدّرش: " + er.message); }
+  } catch (er) { show($("fp-msg"), "err", "ماتصدّرش: " + readErr(er)); }
 };
 
 // ===== العطلات =====
-async function holidaysFor(months) {
+// must = لازم تتقري: التقارير، وقبل الإضافة أو الشيل (لو القراية فشلت واتحسبت «فاضي»، الحفظ كان بيمسح باقي عطلات الشهر)
+async function holidaysFor(months, must = false) {
   const out = {};
-  const got = await Promise.all(months.map(m => getDoc(doc(db, "holidays", m)).then(s => s.exists() ? s.data().days || {} : {}, () => ({}))));
+  const got = await Promise.all(months.map(m => getDoc(doc(db, "holidays", m)).then(s => s.exists() ? s.data().days || {} : {}, e => { if (must) throw e; return {}; })));
   got.forEach(d => Object.assign(out, d));
   return out;
 }
@@ -181,7 +183,7 @@ function monthsBetween(from, to) {
 }
 async function loadHolidays() {
   const m = $("h-month").value; if (!m) return;
-  const h = await holidaysFor([m]);
+  let h; try { h = await holidaysFor([m], true); } catch (e) { $("h-list").innerHTML = `<tr><td colspan="3" class="muted">العطلات ماتقرتش: ${esc(readErr(e))}</td></tr>`; return; }
   const rows = Object.entries(h).sort();
   $("h-list").innerHTML = rows.length ? rows.map(([d, n]) => `<tr><td>${esc(dTxt(d, { day: true }))}</td><td>${esc(n)}</td><td>${S.role === "admin" ? `<button class="btn danger small" data-hdel="${esc(d)}">شيل</button>` : ""}</td></tr>`).join("") : `<tr><td colspan="3" class="muted">مفيش عطلات متسجلة للشهر ده.</td></tr>`;
 }
@@ -189,27 +191,34 @@ $("h-month").onchange = loadHolidays;
 $("h-add").onclick = async () => {
   const d = $("h-date").value, n = $("h-name").value.trim();
   if (!d || !n) return show($("h-msg"), "err", "اختار اليوم واكتب اسم العطلة.");
-  const m = d.slice(0, 7), h = await holidaysFor([m]); h[d] = n;
-  try { await setDoc(doc(db, "holidays", m), { days: h, updated_at: serverTimestamp() }); $("h-month").value = m; $("h-name").value = ""; show($("h-msg"), "ok", "اتضافت."); loadHolidays(); }
-  catch (e) { show($("h-msg"), "err", "ماتضافتش: " + e.message); }
+  const m = d.slice(0, 7);
+  try { const h = await holidaysFor([m], true); h[d] = n; await setDoc(doc(db, "holidays", m), { days: h, updated_at: serverTimestamp() }); $("h-month").value = m; $("h-name").value = ""; show($("h-msg"), "ok", "اتضافت."); loadHolidays(); }
+  catch (e) { show($("h-msg"), "err", "ماتضافتش: " + readErr(e)); }
 };
 $("h-list").onclick = async e => {
   const d = e.target.dataset.hdel; if (!d) return;
   if (!(await ask(`تشيل عطلة يوم ${dTxt(d)}؟`, { ok: "شيلها", danger: true }))) return;
-  const m = d.slice(0, 7), h = await holidaysFor([m]); delete h[d];
-  try { await setDoc(doc(db, "holidays", m), { days: h, updated_at: serverTimestamp() }); loadHolidays(); } catch (er) { show($("h-msg"), "err", er.message); }
+  const m = d.slice(0, 7);
+  try { const h = await holidaysFor([m], true); delete h[d]; await setDoc(doc(db, "holidays", m), { days: h, updated_at: serverTimestamp() }); loadHolidays(); } catch (er) { show($("h-msg"), "err", "ماتشالتش: " + readErr(er)); }
 };
 
+// ===== القراية لازم تكون من السيرفر (22-12-2026) =====
+// لو النت مقطوع، getDocs بترجّع «فاضي» من الذاكرة من غير أي خطأ — فالتقرير كان بيطلع ناقص (المرضي «غ») ومحدش يعرف.
+// srv بتوقف القراية دي، وnetStop بتوقف لو المستند ماتقراش بسبب النت بس (الممنوع عن الحساب بيكمّل من غيره زي الأول).
+const NET_TXT = "النت مقطوع أو ضعيف — اتأكد منه وجرّب تاني.";
+const srv = sn => { if (sn.metadata?.fromCache) throw Object.assign(new Error(NET_TXT), { code: "unavailable" }); return sn; };
+const netStop = e => { if (e?.code === "unavailable") throw e; };
+const readErr = e => e?.code === "unavailable" ? NET_TXT : e?.code === "permission-denied" ? "الحساب ده مش مسموحله يقرا البيانات دي — كلّم الإدارة." : (e?.message || "خطأ مش معروف");
 // أيام موقع في فترة بس (بدل كل أيام الموقع من البداية) — محتاج index على att_days: site + date.
 // لو الـ index لسه مااتعملش، بيرجع للطريقة القديمة عشان الصفحة متقفش.
 async function siteDays(site, from, to) {
   try {
-    const sn = await getDocs(query(collection(db, "att_days"), where("site", "==", site), where("date", ">=", from), where("date", "<=", to)));
+    const sn = srv(await getDocs(query(collection(db, "att_days"), where("site", "==", site), where("date", ">=", from), where("date", "<=", to))));
     return sn.docs;
   } catch (e) {
     if (e.code !== "failed-precondition") throw e;
     console.warn("att_days محتاج index (site + date):", e.message);
-    const sn = await getDocs(query(collection(db, "att_days"), where("site", "==", site)));
+    const sn = srv(await getDocs(query(collection(db, "att_days"), where("site", "==", site))));
     return sn.docs.filter(d => { const x = d.data().date || ""; return x >= from && x <= to; });
   }
 }
@@ -218,7 +227,7 @@ async function fetchDays(from, to, site) {
   let docs = [];
   if (S.office && !S.scoped && (!site || site === "*")) {
     // المكتب، كل المواقع: الفترة بس
-    const sn = await getDocs(query(collection(db, "att_days"), where("date", ">=", from), where("date", "<=", to)));
+    const sn = srv(await getDocs(query(collection(db, "att_days"), where("date", ">=", from), where("date", "<=", to))));
     sn.forEach(d => docs.push({ id: d.id, ...d.data() }));
   } else {
     // موقع واحد (أو مواقع المشرف): الموقع في الفترة بس
@@ -269,7 +278,7 @@ const EV_TTL = 3 * 60 * 1000, evCache = {};
 async function evDocs(st) {
   const c = evCache[st];
   if (c && Date.now() - c.t < EV_TTL) return c.p;
-  const p = getDocs(evQuery(st)).then(sn => sn.docs.map(d => d.data()));
+  const p = getDocs(evQuery(st)).then(sn => srv(sn).docs.map(d => d.data()));
   evCache[st] = { t: Date.now(), p };
   p.catch(() => { delete evCache[st]; });
   return p;
@@ -277,12 +286,16 @@ async function evDocs(st) {
 async function applySharqiaEvents(list, from, to) {
   const rows = list; if (!rows.length) return;
   let codes = {}, evs = [];
-  if (rows.some(r => r.site === SHARQIA)) { try { const m = await getDoc(doc(db, "sharqia_map", "codes")); codes = m.exists() ? m.data().codes || {} : {}; } catch (e) {} }
+  if (rows.some(r => r.site === SHARQIA)) { try { const m = await getDoc(doc(db, "sharqia_map", "codes")); codes = m.exists() ? m.data().codes || {} : {}; } catch (e) { netStop(e); } }
   try {
     // المستني العميل الأول، والمعتمد بعده عشان يكسب لو الاتنين على نفس اليوم
     const [w, a] = await Promise.all(["client_wait", "approved"].map(evDocs));
     evs = w.concat(a);
-  } catch (e) { console.warn("حالات الـ HR ماتقرتش — التقرير طالع من غيرها:", e?.code || e?.message); }
+  } catch (e) {
+    // 22-12: كان بيكمّل من غيرها — المرضي والإجازات بيطلعوا «غ» والإكسيل بينزل عادي. دلوقتي التقرير بيقف
+    if (e?.code !== "unavailable") try { window.Sentry?.captureMessage?.("report: hr_events " + (e?.code || e?.message), "error"); } catch (x) {}
+    throw new Error("حالات المرضي والإجازات ماتقرتش، ومن غيرها كانوا هيطلعوا غياب. " + readErr(e));
+  }
   const byCode = {}, byNid = {};
   rows.forEach(r => { if (r.site === SHARQIA && !r.nid && codes[r.code]?.nid) r.nid = codes[r.code].nid; byCode[r.site + "|" + r.code] = r; if (r.nid) (byNid[r.nid] = byNid[r.nid] || []).push(r); });
   // ت13: الحالة اللي موقعها من مواقع البوابة بتتحط على سطر العامل في الموقع ده بس (ولو العامل مالوش سطر هناك ماتتحطش).
@@ -337,10 +350,10 @@ async function leaveReport(from, to, sel, jobF, kind) {
     const who = {}, byCode = {}, anyCode = {};
     const put = (s, code, nid, name, job) => { const w = { site: s, code: String(code || ""), nid: nid || "", name: name || "", job: job || "" }; if (w.nid) who[w.nid] = who[w.nid] || w; if (w.code) { const bk = s + "|" + w.code; byCode[bk] = byCode[bk] || w; anyCode[w.code] = anyCode[w.code] || w; } };
     let codes = {};
-    try { const m = await getDoc(doc(db, "sharqia_map", "codes")); codes = m.exists() ? m.data().codes || {} : {}; } catch (e) {}
+    try { const m = await getDoc(doc(db, "sharqia_map", "codes")); codes = m.exists() ? m.data().codes || {} : {}; } catch (e) { netStop(e); }
     for (const d of await fetchDays(from, to, site))
       Object.entries(d.entries || {}).forEach(([code, e]) => put(d.site, code, e.nid || (d.site === SHARQIA ? codes[code]?.nid : ""), e.name, e.job));
-    const rs = await Promise.all((site === "*" ? S.sites : [site]).map(s => getDoc(doc(db, "rosters", s)).then(r => [s, r.exists() ? r.data().workers || [] : []], () => [s, []])));
+    const rs = await Promise.all((site === "*" ? S.sites : [site]).map(s => getDoc(doc(db, "rosters", s)).then(r => [s, r.exists() ? r.data().workers || [] : []], e => { netStop(e); return [s, []]; })));
     rs.forEach(([s, ws]) => ws.forEach(w => put(s, w.code, w.nid, w.name, w.job)));
     const evs = await evDocs("approved");
     const isFri = d => new Date(d + "T00:00").getDay() === 5;
@@ -380,7 +393,7 @@ async function leaveReport(from, to, sel, jobF, kind) {
     $("r-sum").textContent = `${cnt(rows.length, "حالة")} · ${cnt(ppl, "عامل")} · ${cnt(tot, "يوم")} في الفترة (من غير الجمعة) · الحالات المعتمدة من الـ HR بس`;
     $("r-out").classList.remove("hidden"); hide($("r-msg")); filterRows();
     $("r-print").disabled = false; $("r-xlsx").disabled = false;
-  } catch (e) { show($("r-msg"), "err", "حصل خطأ: " + e.message); }
+  } catch (e) { show($("r-msg"), "err", "التقرير ماطلعش: " + readErr(e)); }
 }
 async function leaveXlsx(R) {
   const ExcelJS = await loadExcelJS();
@@ -412,6 +425,7 @@ async function leaveXlsx(R) {
 // ===== التقرير =====
 $("r-go").onclick = async () => {
   const [from, to] = period();
+  clearReport();   // لو التحميل فشل، التقرير القديم مايفضلش على الشاشة وزرايره شغالة كأنه الجديد
   if (!from || !to || from > to) return show($("r-msg"), "err", "الفترة مش صحيحة.");
   const sel = $("r-site").value, site = realSite(sel), jobF = $("r-job").value, onlyApp = $("r-approved").checked;
   if (S.office && $("r-kind").value !== "att") return leaveReport(from, to, sel, jobF, $("r-kind").value);
@@ -419,12 +433,12 @@ $("r-go").onclick = async () => {
   try {
     const days = (await fetchDays(from, to, site)).filter(d => !onlyApp || d.status === "approved");
     const dates = []; for (let d = new Date(from + "T00:00"); ymd(d) <= to; d.setDate(d.getDate() + 1)) dates.push(ymd(d));
-    const hol = await holidaysFor([...new Set(dates.map(d => d.slice(0, 7)))]);
+    const hol = await holidaysFor([...new Set(dates.map(d => d.slice(0, 7)))], true);
     const off = d => new Date(d + "T00:00").getDay() === 5 || !!hol[d];
     // أسماء من كشوف المواقع
     const roster = {};
     for (const s of (site === "*" ? S.sites : [site])) {
-      try { const r = await getDoc(doc(db, "rosters", s)); (r.exists() ? r.data().workers : []).forEach(w => roster[s + "|" + w.code] = { ...w, site: s }); } catch (e) {}
+      try { const r = await getDoc(doc(db, "rosters", s)); (r.exists() ? r.data().workers : []).forEach(w => roster[s + "|" + w.code] = { ...w, site: s }); } catch (e) { netStop(e); }
     }
     const rows = {};
     const getRow = (key, base) => rows[key] || (rows[key] = { ...base, cells: {} });
@@ -488,7 +502,7 @@ $("r-go").onclick = async () => {
     $("r-sum").textContent = `${cnt(list.length, "عامل")} · ${cnt(days.length, "يوم")} حضور متأكد · ${unapp} لسه ماتمش اعتماده · رفع متأخر: ${cnt(late, "مرة")}` + (timed && nBad ? ` · ${cnt(nBad, "يوم")} ${nBad === 1 ? "وقته" : "وقتهم"} محتاج مراجعة (برتقالي) ومش محسوب في الإضافي` : "") + (Object.keys(hol).length ? ` · العطلات: ${Object.entries(hol).filter(([d]) => d >= from && d <= to).map(([d, n]) => d.slice(8) + " " + n).join("، ")}` : "");
     $("r-out").classList.remove("hidden"); hide($("r-msg")); filterRows();
     $("r-print").disabled = false; $("r-xlsx").disabled = false;
-  } catch (e) { show($("r-msg"), "err", "حصل خطأ: " + e.message); }
+  } catch (e) { show($("r-msg"), "err", "التقرير ماطلعش: " + readErr(e)); }
 };
 $("r-print").onclick = () => window.print();
 // بحث سريع في الجدول المعروض (الاسم / الرقم القومي / الكود)
