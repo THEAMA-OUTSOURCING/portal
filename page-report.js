@@ -331,8 +331,9 @@ async function applySharqiaEvents(list, from, to) {
     const rs = rowsFor(e) || (e.source === "sharqia_drive" && byCode[SHARQIA + "|" + e.code] ? [byCode[SHARQIA + "|" + e.code]] : null); if (!rs) continue;
     if (e.type === "resign") {
       if (!e.entry_date || e.entry_date > to) continue;
+      // returned_on = رجع الشغل من يوم كذا (السيرفر بيكتبه لما الـ HR يعتمد رجوعه): من بعدها غيابه «غ» عادي مش «س» (محمود 22-12)
       for (const r of rs) { r.resigned = e.entry_date;
-        for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: (e.leave_kind === "dismiss" ? "فصل من " : "استقالة من ") + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") }; }
+        for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !(e.returned_on && d >= e.returned_on) && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: (e.leave_kind === "dismiss" ? "فصل من " : "استقالة من ") + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") }; }
       continue;
     }
     if (!e.from) continue;
