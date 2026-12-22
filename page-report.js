@@ -1,5 +1,6 @@
 // page-report.js — سكريبت صفحة report.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC, codeMap, codeFor, TIME_SITES, calcHours, hrsTxt, isHelperJob, toMin, hhmm, guessTimes, MAX_SHIFT_MIN, fixReversed, fetchPlanBase, planBySite, alignPlan, ask, compressPage, replacePage, replacedBy, wireStaffLogin, esc, collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, serverTimestamp, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
+import { and, or } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { printOrder, withPlanSecs } from './sheet.js?v=20261213a';
 import { sitesOf, sitePeriod, groupsOf, STOP_SITES } from './sites.js?v=20261209a';
 import { sitePlan, siteSections } from './plan.js?v=20261213a';
@@ -232,7 +233,7 @@ async function fetchDays(from, to, site) {
   } else {
     // موقع واحد (أو مواقع المشرف): الموقع في الفترة بس
     const sites = site && site !== "*" ? [site] : S.sites;
-    for (const s of sites) (await siteDays(s, from, to)).forEach(d => docs.push({ id: d.id, ...d.data() }));
+    (await Promise.all(sites.map(s => siteDays(s, from, to)))).flat().forEach(d => docs.push({ id: d.id, ...d.data() }));
   }
   return docs;
 }
@@ -267,20 +268,35 @@ async function splitSharqia(list, sel, siteOf = r => r.site, setSite = (r, v) =>
 // فترة القبض بتتحط لوحدها حسب الموقع أو المجموعة (config/sites — period)، والمستخدم يقدر يغيرها. «كل المواقع» مالهاش فترة واحدة: مابتتغيرش
 function autoPeriod() { const m = sitePeriod($("r-site").value); if (m) $("r-mode").value = m; $("r-mode").dispatchEvent(new Event("change")); }
 $("r-site").addEventListener("change", autoPeriod);
-// حالات HR بحالة معيّنة — HR/المحاسب اللي ليه فروع بيقرا حالات فروعه بس (الـ Rules بتطلب كده)
+// حالات HR بحالة معيّنة (المكتب لكل الفروع بيستخدم evPeriod تحت) — HR/المحاسب اللي ليه فروع بيقرا حالات فروعه بس (الـ Rules بتطلب كده)
 // والمشرف: الطلبات اللي اتبعتت من صفحة الحضور لمواقعه بس (ده اللي الـ Rules بتسمحله يقراه)
 const evQuery = st => S.scoped
   ? query(collection(db, "hr_events"), where("status", "==", st), where("site", "in", S.scoped))
-  : S.office ? query(collection(db, "hr_events"), where("status", "==", st))
   : query(collection(db, "hr_events"), where("source", "==", "supervisor"), where("status", "==", st), where("site", "in", S.sites.slice(0, 30)));
-// الحالات بتتقرا مرة كل 3 دقايق بالكتير مش مع كل «اعرض» (فتح الصفحة من جديد بيقراها على طول)
+// المكتب لكل الفروع (22-12): الحالات اللي بتخلص من أول الفترة أو بعدها بس، ومعاها الاستقالات واللي مالهاش «لحد» — مهما كان تاريخها.
+// كان بيقرا كل الحالات من البداية (5,004 حالة = 85 ميجا أغلبها صور الشرقية، 20 ثانية) والتقرير بيرمي اللي برة الفترة أصلاً.
+// الاستعلامين مش محتاجين index: الأول على «to» لوحدها، والتاني كله مساواة. الـ HR بفروع والمشرف زي ما هم (evQuery): حالاتهم قليلة ومن غير صور.
+const evPeriod = from => {
+  const c = collection(db, "hr_events"), st = where("status", "in", ["approved", "client_wait"]);
+  return [query(c, where("to", ">=", from)), query(c, and(st, or(where("type", "==", "resign"), where("to", "==", ""))))];
+};
+const evLite = () => S.scoped || !S.office;   // بيقرا كل حالات مواقعه، فمش فارقة معاه الفترة
+async function evRead(from) {
+  const read = async q => srv(await getDocs(q)).docs;
+  if (evLite()) { const [w, a] = await Promise.all(["client_wait", "approved"].map(st => read(evQuery(st)))); return { client_wait: w.map(d => d.data()), approved: a.map(d => d.data()) }; }
+  const byId = new Map(); (await Promise.all(evPeriod(from).map(read))).flat().forEach(d => byId.set(d.id, d.data()));
+  // بترتيب رقم الحالة زي ما القاعدة كانت بترجّعها: لو حالتين على نفس اليوم، نفس الحالة اللي كانت بتكسب
+  const all = [...byId].sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]);
+  return { client_wait: all.filter(e => e.status === "client_wait"), approved: all.filter(e => e.status === "approved") };
+}
+// الحالات بتتقرا مرة كل 3 دقايق بالكتير لنفس أول الفترة، مش مع كل «اعرض» (فتح الصفحة من جديد بيقراها على طول)
 const EV_TTL = 3 * 60 * 1000, evCache = {};
-async function evDocs(st) {
-  const c = evCache[st];
+function evDocs(from) {
+  const k = evLite() ? "all" : from, c = evCache[k];
   if (c && Date.now() - c.t < EV_TTL) return c.p;
-  const p = getDocs(evQuery(st)).then(sn => srv(sn).docs.map(d => d.data()));
-  evCache[st] = { t: Date.now(), p };
-  p.catch(() => { delete evCache[st]; });
+  const p = evRead(from);
+  evCache[k] = { t: Date.now(), p };
+  p.catch(() => { if (evCache[k]?.p === p) delete evCache[k]; });
   return p;
 }
 async function applySharqiaEvents(list, from, to) {
@@ -289,8 +305,8 @@ async function applySharqiaEvents(list, from, to) {
   if (rows.some(r => r.site === SHARQIA)) { try { const m = await getDoc(doc(db, "sharqia_map", "codes")); codes = m.exists() ? m.data().codes || {} : {}; } catch (e) { netStop(e); } }
   try {
     // المستني العميل الأول، والمعتمد بعده عشان يكسب لو الاتنين على نفس اليوم
-    const [w, a] = await Promise.all(["client_wait", "approved"].map(evDocs));
-    evs = w.concat(a);
+    const ev = await evDocs(from);
+    evs = ev.client_wait.concat(ev.approved);
   } catch (e) {
     // 22-12: كان بيكمّل من غيرها — المرضي والإجازات بيطلعوا «غ» والإكسيل بينزل عادي. دلوقتي التقرير بيقف
     if (e?.code !== "unavailable") try { window.Sentry?.captureMessage?.("report: hr_events " + (e?.code || e?.message), "error"); } catch (x) {}
@@ -345,6 +361,7 @@ const LV_TITLE = { annual: "إجازات", sick: "مرضي" };
 async function leaveReport(from, to, sel, jobF, kind) {
   const site = realSite(sel);
   show($("r-msg"), "info", "بيحمّل...");
+  evDocs(from);   // بتبدأ دلوقتي مع الحضور مش بعده — ولو فشلت، التقرير بيقف تحت عند قرايتها
   try {
     // مين في الموقع: من حضور الفترة (عشان مواقع الإكسيل كمان) + كشوف المواقع
     const who = {}, byCode = {}, anyCode = {};
@@ -355,7 +372,7 @@ async function leaveReport(from, to, sel, jobF, kind) {
       Object.entries(d.entries || {}).forEach(([code, e]) => put(d.site, code, e.nid || (d.site === SHARQIA ? codes[code]?.nid : ""), e.name, e.job));
     const rs = await Promise.all((site === "*" ? S.sites : [site]).map(s => getDoc(doc(db, "rosters", s)).then(r => [s, r.exists() ? r.data().workers || [] : []], e => { netStop(e); return [s, []]; })));
     rs.forEach(([s, ws]) => ws.forEach(w => put(s, w.code, w.nid, w.name, w.job)));
-    const evs = await evDocs("approved");
+    const evs = (await evDocs(from)).approved;
     const isFri = d => new Date(d + "T00:00").getDay() === 5;
     const list = [];
     for (const e of evs) {
@@ -430,6 +447,7 @@ $("r-go").onclick = async () => {
   const sel = $("r-site").value, site = realSite(sel), jobF = $("r-job").value, onlyApp = $("r-approved").checked;
   if (S.office && $("r-kind").value !== "att") return leaveReport(from, to, sel, jobF, $("r-kind").value);
   show($("r-msg"), "info", "بيحمّل...");
+  evDocs(from);   // بتبدأ دلوقتي مع الحضور مش بعده — ولو فشلت، التقرير بيقف تحت عند قرايتها
   try {
     const days = (await fetchDays(from, to, site)).filter(d => !onlyApp || d.status === "approved");
     const dates = []; for (let d = new Date(from + "T00:00"); ymd(d) <= to; d.setDate(d.getDate() + 1)) dates.push(ymd(d));
@@ -437,9 +455,9 @@ $("r-go").onclick = async () => {
     const off = d => new Date(d + "T00:00").getDay() === 5 || !!hol[d];
     // أسماء من كشوف المواقع
     const roster = {};
-    for (const s of (site === "*" ? S.sites : [site])) {
+    await Promise.all((site === "*" ? S.sites : [site]).map(async s => {
       try { const r = await getDoc(doc(db, "rosters", s)); (r.exists() ? r.data().workers : []).forEach(w => roster[s + "|" + w.code] = { ...w, site: s }); } catch (e) { netStop(e); }
-    }
+    }));
     const rows = {};
     const getRow = (key, base) => rows[key] || (rows[key] = { ...base, cells: {} });
     for (const d of days) {
