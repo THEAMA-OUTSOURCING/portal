@@ -70,7 +70,7 @@ onAuthStateChanged(auth, async user => {
   S.role = role;
   // HR أو محاسب ليه فروع: بيانات العمال لفروعه بس
   S.scoped = ["hr", "accountant"].includes(role) && Array.isArray(claims.sites) && claims.sites.length ? claims.sites : null;
-  W_SITES = S.scoped ? SUP_SITES.filter(s => S.scoped.includes(s)) : [...SUP_SITES, SHARQIA_SITE];   // من جديد مع كل دخول (لو حساب تاني دخل من نفس الصفحة)
+  W_SITES = [...SUP_SITES, SHARQIA_SITE, ...(S.scoped ? [SWVL_SITE] : [])].filter(s => !S.scoped || S.scoped.includes(s));   // من جديد مع كل دخول (لو حساب تاني دخل من نفس الصفحة)
   document.body.classList.toggle("view-only", role === "viewer");
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", role !== "admin"));
   // إضافة عامل جديد (سويفل / الشرقية): الأدمن و HR كل الفروع (عمال-الشرقية-الجداد 10-12)
@@ -790,10 +790,11 @@ function waitTask(ref, timeoutMs) {
 }
 
 function initAccounts() {
-  $("ac-sites").innerHTML = SUP_SITES.map(s => `<label class="row" style="flex-direction:row;gap:4px;font-size:13px;color:#222;"><input type="checkbox" value="${esc(s)}"> ${esc(s)}</label>`).join("");
+  $("ac-sites").innerHTML = [...SUP_SITES, ...OFFICE_ONLY].map(s => `<label class="row${OFFICE_ONLY.includes(s) ? " ac-office" : ""}" style="flex-direction:row;gap:4px;font-size:13px;color:#222;"><input type="checkbox" value="${esc(s)}"> ${esc(siteAr(s))}</label>`).join("");
   $("ac-role").addEventListener("change", () => {
     const r = $("ac-role").value;
     $("ac-sites").style.opacity = ["supervisor", "hr", "accountant"].includes(r) ? 1 : .4;
+    $("ac-sites").querySelectorAll(".ac-office").forEach(l => l.classList.toggle("hidden", !OFFICE_ROLES.includes(r)));
     $("ac-payroll-box").classList.toggle("hidden", r !== "accountant");
     $("ac-regional-box").classList.toggle("hidden", r !== "supervisor");
   });
@@ -809,11 +810,14 @@ function initAccounts() {
     if (ok) hide($("ac-server")); else show($("ac-server"), "warn", "السيرفر واقف — الطلبات هتستنى لحد ما يشتغل.");
   });
 }
-// HR والمحاسب: من غير مواقع = كل الفروع (ومعاها الشرقية)
+// الشرقية وسويفل: فروع للـ HR والمحاسب بس (محمود 22-12). مشرف الشرقية = الحساب المشترك من غير مواقع، وسويفل مالهاش مشرف
+const OFFICE_ONLY = ["الشرقية للدخان", "كابتن سائق سويفل"], OFFICE_ROLES = ["hr", "accountant"];
+const siteAr = s => s === "كابتن سائق سويفل" ? "سويفل" : s;
+// HR والمحاسب: من غير مواقع = كل الفروع (ومعاها الشرقية وسويفل)
 function sitesText(a) {
   const pay = a.role === "accountant" && a.payroll ? " + رفع المرتبات" : "";
   if (a.role === "supervisor") return ((a.sites || []).join("، ") || "مشرف الشرقية للدخان") + (a.regional ? " — إقليمي" : "");
-  if (a.role === "hr" || a.role === "accountant") return ((a.sites || []).join("، ") || "كل الفروع") + pay;
+  if (OFFICE_ROLES.includes(a.role)) return ((a.sites || []).map(siteAr).join("، ") || "كل الفروع") + pay;
   return "—";
 }
 function renderAccounts() {
@@ -852,12 +856,14 @@ $("ac-save").addEventListener("click", () => saveAccount());
 $("ac-copy").addEventListener("click", () => navigator.clipboard?.writeText($("ac-secret-val").textContent));
 async function saveAccount() {
   const email = $("ac-email").value.trim().toLowerCase(), role = $("ac-role").value;
-  const sites = ["supervisor", "hr", "accountant"].includes(role) ? [...$("ac-sites").querySelectorAll("input:checked")].map(i => i.value) : [];
+  const sites = ["supervisor", "hr", "accountant"].includes(role) ? [...$("ac-sites").querySelectorAll("input:checked")].map(i => i.value).filter(s => role !== "supervisor" || !OFFICE_ONLY.includes(s)) : [];
   const payroll = role === "accountant" && $("ac-payroll").checked;
   const regional = role === "supervisor" && $("ac-regional").checked;
   if (!email || !email.includes("@")) return show($("ac-msg"), "err", "اكتب الإيميل.");
   if (role === "supervisor" && !sites.length && email !== SHARED_EMAIL
       && !await ask("مشرف من غير مواقع = نفس صلاحيات مشرف الشرقية للدخان. متأكد؟", { ok: "أيوه، احفظ" })) return;
+  if (OFFICE_ROLES.includes(role) && !sites.length
+      && !await ask(`${ROLE_AR[role]} من غير فروع = هيشوف بيانات كل الفروع، ومعاها الشرقية وسويفل. متأكد؟`, { ok: "أيوه، كل الفروع" })) return;
   const name = $("ac-name").value.trim().slice(0, 40);
   // الاسم بيتبعت بس لو مكتوب — لحد ما الـ Rules والسيرفر يتحدّثوا، الحفظ من غير اسم يفضل شغال
   return runAccountTask("account_save", { email, ...(name ? { name } : {}), role, sites, payroll, regional, disabled: $("ac-disabled").checked });
@@ -1052,8 +1058,8 @@ const WS = { base: [], edit: null, pending: [] };
 const arNorm = s => String(s ?? "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 const typeLabel = t => ({ "اساسي": "أساسي" }[t] || t || "—");
 async function initWorkers() {
-  $("w-site").innerHTML = `<option value="">كل المواقع</option>` + W_SITES.map(s => `<option>${esc(s)}</option>`).join("");
-  $("w-site2").innerHTML = W_SITES.map(s => `<option>${esc(s)}</option>`).join("");
+  $("w-site").innerHTML = `<option value="">كل المواقع</option>` + W_SITES.filter(s => s !== SWVL_SITE).map(s => `<option>${esc(s)}</option>`).join("");
+  $("w-site2").innerHTML = W_SITES.filter(s => s !== SWVL_SITE).map(s => `<option>${esc(s)}</option>`).join("");
   $("w-from").value = today();
   const snaps = await Promise.all(W_SITES.map(s => getDoc(doc(db, "rosters_base", s)).catch(() => null)));
   WS.base = [];

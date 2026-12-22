@@ -78,7 +78,9 @@ const needsClient = e => {
   const si = e.source === "sharqia_drive" ? null : siteInfo(e.site);
   return si ? si.sick_client !== "" : !NO_CLIENT.has(groupOf(e));
 };
-const placeOf = e => e.site || [e.company, e.loc].filter(Boolean).join(" — ");
+// الشرقية (22-12): كل حالاتها عليها site = «الشرقية للدخان» عشان فلتر الفروع، بس المكان اللي بيتعرض هو القطاع زي الأول (توينز 3…)
+const SHARQIA = "الشرقية للدخان", SWVL_SITE = "كابتن سائق سويفل";
+const placeOf = e => (e.site !== SHARQIA && e.site) || [e.company, e.loc].filter(Boolean).join(" — ") || e.site || "";
 let ALL = [], ALL_LOADED = false, EDIT = null, CEDIT = null, XROWS = [], CROWS = [];
 // المستني واللي اتعدل بعد القرار واللي مستني العميل: بيتسمعلهم على طول (دول اللي الـ HR محتاجهم).
 // المعتمد والمرفوض: بيتحمّلوا بس لما الفلتر يتغيّر لهم — بدل ما الصفحة تقرا كل الحالات من أول يوم بصورها.
@@ -229,7 +231,7 @@ $("xf").onchange = async () => {
     for (const row of XROWS) {
       // الموقع والوظيفة والاسم والكود من السجل. لو العامل مش في السجل: الموقع من عمود «الموقع» زي الأول
       const w = await recOf(row.nid, row.code);
-      // الموقع من السجل لو هو فرع من البوابة بس — عمال الشرقية موقعهم في السجل خط/قطاع (توينز ...)، وحالاتهم بتفضل من غير site زي حالات شيت الشرقية
+      // الموقع من السجل لو هو فرع من البوابة بس — عمال الشرقية موقعهم في السجل خط/قطاع (توينز ...)، وحالاتهم بتاخد «الشرقية للدخان» تحت
       const recSite = w && SUP_SITES.includes(w.site) ? w.site : "";
       if (w) {
         if (recSite && row.loc && siteOfLoc(row.loc) !== recSite) fixed.push(`سطر ${row._line}: «${row.loc}» ← ${recSite}`);
@@ -238,7 +240,9 @@ $("xf").onchange = async () => {
         if (w.name) row.name = w.name;
         if (w.job) row.job = w.job;
       } else notFound.push(row._line);
-      const site = recSite || siteOfLoc(row.loc);
+      // الشرقية وسويفل: من شركة العامل في السجل، ولو مش مقري من الشيت — من غير الفرع الـ HR اللي فرعه الشرقية مايشوفش الحالة
+      const co = w?.company ? groupOf({ company: w.company }) : groupOf(row);
+      const site = recSite || siteOfLoc(row.loc) || (co === "sharqia" ? SHARQIA : co === "swvl" ? SWVL_SITE : "");
       if (site) row.site = site;
       // المرضي اللي HR بيرفعه بيعدّي على العميل على طول — فلازم السبب والمستشفى عشان شيت العميل
       const toCl = row.type === "sick" && needsClient(row);
@@ -329,7 +333,7 @@ function clientUpd(ev, dec, from, to, note) {
 // القاعدة عند العميل: 10 أيام مرضى في السنة، وإصابة العمل ملهاش حد. العميل بيرد بالاستثناءات بس.
 // المراحل: الشهر الميلادي على مرحلتين — 1 → 20 و 21 → آخر الشهر. الحالة بتتصدّر من «من» بتاعتها لحد آخر المرحلة بس،
 // ورد العميل بيتطبق على الجزء ده بس: الحالة بتتقفل لحد آخر المرحلة، والباقي بيبقى حالة جديدة «في انتظار الموافقة» (امتداد لنفس الحالة).
-const branchOf = e => e.site || e.loc || e.company || "";
+const branchOf = e => (e.site !== SHARQIA && e.site) || e.loc || e.company || e.site || "";
 const dmy = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "";
 const skTxt = e => e.sick_kind === "injury" ? "اصابة عمل" : "مرضى";
 const wKey = e => e.nid || "c:" + (e.code || e.id);
@@ -678,7 +682,7 @@ $("rj-exp").onclick = async () => {
 
 let VIEW = false;   // المشاهد: عرض بس
 // HR ليه فروع: حالات فروعه بس — كل قراية لازم تبقى بالفروع دي (الـ Rules بترفض غير كده).
-// الحالات اللي مالهاش فرع (الشرقية والإكسيل القديم) ومرحلة العميل لـ HR اللي ليه كل الفروع.
+// الشرقية وسويفل فروع زي الباقي من 22-12. الحالات اللي مالهاش فرع ومرحلة العميل لـ HR اللي ليه كل الفروع.
 let SCOPED = null;
 function evQ(...w) { return SCOPED ? query(collection(db, "hr_events"), ...w, where("site", "in", SCOPED)) : query(collection(db, "hr_events"), ...w); }
 // الدخول والخروج: من shared.js (نفس الكود في كل صفحات الإدارة — ت4)
@@ -692,7 +696,7 @@ onAuthStateChanged(auth, async user => {
   $("client-card").classList.toggle("hidden", !!SCOPED);
   $("tab-client").classList.toggle("hidden", !!SCOPED);
   $("sk-fix").classList.toggle("hidden", role !== "admin");
-  if (SCOPED) $("scope-note").textContent = "حسابك ليه الفروع دي بس: " + SCOPED.join("، ") + ".";
+  if (SCOPED) $("scope-note").textContent = "حسابك ليه الفروع دي بس: " + SCOPED.map(s => s === SWVL_SITE ? "سويفل" : s).join("، ") + ".";
   // المشاهد (viewer): يشوف الحالات وصورها بس — من غير رفع ولا اعتماد ولا تصدير للعميل
   VIEW = role === "viewer";
   if (VIEW) { document.querySelectorAll(".no-view").forEach(el => el.classList.add("hidden")); document.querySelector("#app h1").textContent = "الحالات"; }

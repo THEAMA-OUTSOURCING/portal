@@ -44,7 +44,7 @@ onAuthStateChanged(auth, async user => {
   S.view = c.role === "viewer";
   // HR أو محاسب ليه فروع: فروعه بس (والـ Rules بترفض أي حاجة برّاها)
   S.scoped = ["hr", "accountant"].includes(c.role) && Array.isArray(c.sites) && c.sites.length ? c.sites : null;
-  if (S.scoped) { S.sites = S.scoped; S.office = true; }
+  if (S.scoped) { S.sites = S.scoped.filter(s => ATT_SITES.includes(s) || XL_SITES.includes(s)); S.office = true; }   // سويفل مالهاش حضور ولا كشف
   else if (["admin", "hr", "accountant", "viewer"].includes(c.role)) { S.sites = [...ATT_SITES, ...XL_SITES]; S.office = true; }
   else if (c.role === "supervisor" && Array.isArray(c.sites) && c.sites.length) S.sites = c.sites;
   else return $("denied").classList.remove("hidden");
@@ -275,7 +275,7 @@ const evQuery = st => S.scoped
   : query(collection(db, "hr_events"), where("source", "==", "supervisor"), where("status", "==", st), where("site", "in", S.sites.slice(0, 30)));
 // المكتب لكل الفروع (22-12): الحالات اللي بتخلص من أول الفترة أو بعدها بس، ومعاها الاستقالات واللي مالهاش «لحد» — مهما كان تاريخها.
 // كان بيقرا كل الحالات من البداية (5,004 حالة = 85 ميجا أغلبها صور الشرقية، 20 ثانية) والتقرير بيرمي اللي برة الفترة أصلاً.
-// الاستعلامين مش محتاجين index: الأول على «to» لوحدها، والتاني كله مساواة. الـ HR بفروع والمشرف زي ما هم (evQuery): حالاتهم قليلة ومن غير صور.
+// الاستعلامين مش محتاجين index: الأول على «to» لوحدها، والتاني كله مساواة. الـ HR بفروع والمشرف زي ما هم (evQuery): بيقروا كل حالات فروعهم (من غير صور — أكبرها الشرقية ≈ 2 ميجا).
 const evPeriod = from => {
   const c = collection(db, "hr_events"), st = where("status", "in", ["approved", "client_wait"]);
   return [query(c, where("to", ">=", from)), query(c, and(st, or(where("type", "==", "resign"), where("to", "==", ""))))];

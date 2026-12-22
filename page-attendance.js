@@ -79,6 +79,8 @@ onAuthStateChanged(auth, async user => {
   $("date").max = ymd(new Date());
   $("date").value = ymd(y);
   $("app").classList.remove("hidden");
+  // HR أو محاسب فرعه الشرقية أو سويفل بس (22-12): مالهمش كشف هنا
+  if (!S.sites.length) { [...$("app").children].slice(1).forEach(el => { if (!el.classList.contains("pnav")) el.classList.add("hidden"); }); $("who").textContent += " — فروعك مالهاش كشوف هنا: حضور الشرقية بيترفع إكسيل، وهتلاقيه في «تقارير الحضور»."; return; }
   $("lv-card").classList.toggle("hidden", S.office);
   if (S.office) $("m-add").innerHTML = '<i class="ti ti-user-plus"></i> إضافة عامل جديد';
   syncResign();
