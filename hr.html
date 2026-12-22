@@ -185,7 +185,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
     <!-- ===== تقرير الغياب (absence.js): 5 أيام ورا بعض = إنذار أول، 10 = إنذار تاني ومقترح فصل ===== -->
     <details class="card fold" open>
       <summary><h2>الغياب <span class="muted" id="abs-count" style="font-size:13px;font-weight:400;"></span></h2></summary>
-      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">السيرفر بيحسب كل يوم الساعة 9 الصبح من كشوف الحضور: أي عامل أساسي غاب 5 أيام ورا بعض بيظهر هنا للإنذار الأول، و10 أيام للإنذار التاني ومقترح فصل. الجمعة والراحة والعطلة الرسمية والتوقف مابيتحسبوش ومابيقطعوش العدّ، والحضور أو الإجازة أو المرضي بيقطعوه. اليوم اللي كشفه لسه ماترفعش مابيتحسبش. العدّ من 1-12-2026.</p>
+      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">السيرفر بيحسب كل يوم الساعة 9 الصبح من كشوف الحضور: أي عامل أساسي غاب 5 أيام ورا بعض بيظهر هنا للإنذار الأول، و10 أيام للإنذار التاني ومقترح فصل. الجمعة والراحة والعطلة الرسمية والتوقف مابيتحسبوش ومابيقطعوش العدّ، والحضور أو الإجازة أو المرضي بيقطعوه. اليوم اللي كشفه لسه ماترفعش أو ماتمش اعتماده مابيتحسبش، ولو الكشف تم اعتماده والعامل مش فيه اليوم بيتحسب غياب وبيظهر عليه «مش موجود في الكشف». العدّ من 1-12-2026.</p>
         <p class="muted" style="margin-bottom:8px;">«اطبع الإنذار» بيسجّل إنه اتطبع وبيطلّع ورقة الإنذار. «سجّل مشي» بيعمل خروج بسبب «انقطاع» وآخر يوم شغل = آخر يوم حضور. «مش غياب» بسبب، والحالة بتختفي لحد ما يغيب تاني. البوابة مابتفصلش حد لوحدها.</p></details>
       <div class="row">
         <label class="f">العرض<select id="abs-f"><option value="open">المفتوح</option><option value="warned">اتطبعله إنذار</option><option value="closed">اتقفل</option><option value="all">الكل</option></select></label>
@@ -259,6 +259,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261217a"></script>
+<script type="module" src="page-hr.js?v=20261222a"></script>
 </body>
 </html>

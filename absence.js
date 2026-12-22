@@ -46,6 +46,7 @@ function card(c) {
   const pills = [
     c.level === 2 ? pill("t-resign", "مقترح فصل — 10 أيام أو أكتر") : pill("s-pending", "إنذار أول — 5 أيام أو أكتر"),
     c.ongoing ? pill("g", "لسه غايب") : pill("s-approved", "رجع الشغل"),
+    c.missing ? pill("t-resign", c.missing >= c.days ? "مش موجود في الكشف" : `مش موجود في الكشف ${c.missing} من ${c.days} يوم`) : "",   // 22-12: كشف الموقع تم اعتماده والعامل مش فيه
     c.warn1_at ? pill("s-client_wait", "الإنذار الأول اتطبع " + dTxt(c.warn1_at)) : "",
     c.warn2_at ? pill("s-client_wait", "الإنذار التاني اتطبع " + dTxt(c.warn2_at)) : "",
     c.left_event ? pill("s-done", "اتسجل مشي") : "",
@@ -98,7 +99,8 @@ async function onClick(e) {
 // ===== الإنذار =====
 async function warn(c) {
   const n = nextWarn(c); if (!n) return;
-  if (!(await ask(`تطبع الإنذار ${n === 1 ? "الأول" : "التاني"} لـ ${c.name}؟\nالبوابة هتسجّل إنه اتطبع النهارده، ومش هيطلع تاني لنفس الغياب.`, { ok: "اطبع" }))) return;
+  const miss = c.missing ? `خد بالك: ${c.name} مش موجود في كشف الحضور ${c.missing} يوم من ${c.days}. اتأكد الأول إنه غايب فعلاً، مش منقول أو اسمه ساقط من الشيت.\n\n` : "";
+  if (!(await ask(miss + `تطبع الإنذار ${n === 1 ? "الأول" : "التاني"} لـ ${c.name}؟\nالبوابة هتسجّل إنه اتطبع النهارده، ومش هيطلع تاني لنفس الغياب.`, { ok: "اطبع" }))) return;
   const u = auth.currentUser;
   await updateDoc(doc(db, COLL, c.id), { [`warn${n}_at`]: serverTimestamp(), [`warn${n}_by`]: actorEmail(u) });
   msg("ok", `اتسجل الإنذار ${n === 1 ? "الأول" : "التاني"} لـ ${c.name}.`);
