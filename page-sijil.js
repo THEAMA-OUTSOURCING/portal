@@ -206,8 +206,11 @@ $("exp").onclick = () => {
 const INS = { kind: null, rows: [] };
 const INS_TXT = { social: { in: "دخول", out: "خروج", num: "الرقم التأميني" }, health: { in: "إضافة", out: "حذف", num: "CRT" } };
 const branchOf = r => r.company === "الشرقية" ? SHARQIA : r.site;
-// الفروع اللي حركة التأمين تتسجل عليها (نفس supSites() + sharedSites() في الـ Rules) — الإدارة وسويفل مالهمش فرع لسه
-const insBranchOk = r => SUP_SITES.includes(branchOf(r)) || branchOf(r) === SHARQIA;
+// الفروع اللي حركة التأمين تتسجل عليها (نفس supSites() + sharedSites() + insOnlyBranches() في الـ Rules).
+// سويفل والإدارة مالهمش فرع: فرعهم في حركة التأمين بس = اسم الشركة (محمود 22-12) — باقى البوابة ماتغيرش
+const INS_ONLY = ["سويفل", "الادارة"];
+const insBranch = r => INS_ONLY.includes(r.company) ? r.company : branchOf(r);
+const insBranchOk = r => SUP_SITES.includes(insBranch(r)) || insBranch(r) === SHARQIA || INS_ONLY.includes(insBranch(r));
 const canDecide = r => S.role === "admin" || (S.role === "hr" && (!S.scoped || S.scoped.includes(branchOf(r))));
 const todayISO = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 // تاريخ من الإكسيل: Date، أو رقم (سيريال)، أو نص يوم/شهر/سنة أو سنة-شهر-يوم ← YYYY-MM-DD
@@ -272,7 +275,7 @@ document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () =>
       else if (!validDay(date)) x.err = "التاريخ ناقص أو غلط";
       else if (move === "in" && !num && !(k === "social" ? w.s.no : w.h.crt)) x.err = T.num + " ناقص";
       else if (!canDecide(w)) x.err = "مش من فروعك";
-      else if (!insBranchOk(w)) x.err = w.site ? `موقعه «${w.site}» مالوش حركات تأمين على البوابة لسه` : "مالوش موقع في السجل (الإدارة) — مش هيتحفظ لحد ما موقعه يتسجل";
+      else if (!insBranchOk(w)) x.err = w.site ? `موقعه «${w.site}» مالوش حركات تأمين على البوابة لسه` : "مالوش موقع في السجل — مش هيتحفظ لحد ما موقعه يتسجل";
       if (w && !x.err) {
         const st = k === "social" ? w.s : w.h;
         if (move === "in" && st.state === "مؤمن" && (!num || num === (k === "social" ? st.no : st.crt)) && st.since === date) x.same = true;
@@ -316,7 +319,7 @@ $("ins-save").onclick = async () => {
       const b = writeBatch(db);
       ok.slice(i, i + 400).forEach(x => {
         const w = x.w;
-        b.set(doc(collection(db, "worker_events")), FORCE.insuranceEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()), { branch: branchOf(w), site: w.site,
+        b.set(doc(collection(db, "worker_events")), FORCE.insuranceEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()), { branch: insBranch(w), site: w.site,
           code: w.id, name: w.name, nid: x.nid, ins: k, move: x.move, date: x.date, num: x.num, wage: x.wage, note: x.note }));
       });
       await b.commit(); n += Math.min(400, ok.length - i);
