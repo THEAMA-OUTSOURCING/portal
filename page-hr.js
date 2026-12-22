@@ -50,7 +50,8 @@ const SRC = { supervisor: "طلب مشرف", excel_hr: "إكسيل", sharqia_dri
 // المرضي اللي العميل اعتمد منه جزء أو رفضه بيتقفل «معتمد» بعدد أيام — فبنوضّح ده في الشارة
 const stTxt = e => e.status === "approved" && e.type === "sick" && e.approved_days != null && +e.approved_days < +e.days
   ? (+e.approved_days === 0 ? "العميل رفض — خ" : `معتمد ${esc(e.approved_days)} من ${esc(e.days)}`) : esc(ST[e.status] || e.status);
-const tyTxt = e => e.type === "sick" && e.sick_kind === "injury" ? "إصابة عمل" : (TY[e.type] || "—");
+const isDis = e => e.type === "resign" && e.leave_kind === "dismiss";   // فصل من شيت الشرقية: نفس مسار الاستقالة وبيتسجل بسبب «فصل» (22-12)
+const tyTxt = e => e.type === "sick" && e.sick_kind === "injury" ? "إصابة عمل" : isDis(e) ? "فصل" : (TY[e.type] || "—");
 // اسم الكلاس من قيمة جاية من Firestore: حروف إنجليزي وشرطة بس (عشان مايبقاش فيه HTML)
 const cls = v => String(v ?? "").replace(/[^a-z_-]/gi, "");
 // الرموز الموحدة: ج إجازة، خ إجازة بدون أجر، م مرضي (العارضة القديمة بتتعرض ج)
@@ -751,12 +752,12 @@ function render() {
         <dl>
           <dt>الكود</dt><dd>${esc(e.code)}${e.nid ? ` — <span dir="ltr">${esc(e.nid)}</span>` : ""}</dd>
           <dt>المكان</dt><dd>${esc([placeOf(e), e.job].filter(Boolean).join(" — "))}</dd>
-          ${e.type === "resign" ? `<dt>السبب</dt><dd>${esc(e.reason)}</dd><dt>من تاريخ</dt><dd>${esc(dTxt(e.entry_date))} (يوم التسجيل)</dd>`
+          ${e.type === "resign" ? `<dt>السبب</dt><dd>${esc(e.reason || "—")}</dd><dt>من تاريخ</dt><dd>${esc(dTxt(e.entry_date))} (يوم التسجيل)${isDis(e) && e.status === "pending" ? ` — <b>لو آخر يوم اشتغله غير كده، عدّله من «تعديل» قبل الاعتماد</b>` : ""}</dd>`
             : `<dt>من</dt><dd>${esc(dTxt(e.from))} لحد ${esc(dTxt(e.to))} — ${esc(cnt(e.days, "يوم"))}${e.approved_days != null && +e.approved_days < +e.days ? ` — <b>العميل اعتمد ${esc(e.approved_days)}</b>` : ""}</dd>`}
           ${isInj(e) ? injuryHtml(e) : ""}
           ${e.type === "sick" && (e.cause || e.hospital) ? `<dt>السبب</dt><dd>${esc(e.cause || "—")}</dd><dt>المستشفى</dt><dd>${esc(e.hospital || "—")}</dd>` : ""}
           <dt>اتسجل</dt><dd${byTitle(e)}>${esc(dTxt(e.entry_date))} — ${esc(byTxt(e))}</dd>
-          ${e.original && (e.edited || e.client) ? `<dt>الأصل</dt><dd>${esc(TY[e.original.type] || "")} ${esc(dTxt(e.original.from || e.original.entry_date))}${e.original.to ? " → " + esc(dTxt(e.original.to)) : ""}</dd>` : ""}
+          ${e.original && (e.edited || e.client) ? `<dt>الأصل</dt><dd>${esc(e.original.type ? tyTxt({ type: e.original.type, leave_kind: e.leave_kind }) : "")} ${esc(dTxt(e.original.from || e.original.entry_date))}${e.original.to ? " → " + esc(dTxt(e.original.to)) : ""}</dd>` : ""}
           ${e.hr_ok_email ? `<dt>HR تيما</dt><dd>وافق — ${esc(e.hr_ok_email)} ${esc(tsTxt(e.hr_ok_at))}</dd>` : ""}
           ${e.status === "client_wait" ? `<dt>العميل</dt><dd>${e.sent_at ? `اتبعتت ${esc(tsTxt(e.sent_at))} — مستني الرد` : "لسه مااتصدّرتش في ملف للعميل"}</dd>` : ""}
           ${e.client ? `<dt>العميل</dt><dd>${CDEC[e.client.decision] || ""}${e.client.decision === "modified" ? ` (${esc(dTxt(e.client.from))} → ${esc(dTxt(e.client.to))})` : ""}${e.client.note ? ` — ${esc(e.client.note)}` : ""}</dd>` : ""}
@@ -766,9 +767,9 @@ function render() {
         ${e.deleted_in_sheet ? `<div class="warn">السطر اتمسح من الشيت</div>` : ""}
       </div>
       ${EDIT === e.id ? `<div class="ft edit" style="flex-direction:column;align-items:stretch;background:#fffdf5">
-        <label class="f">النوع<select data-et><option value="sick" ${e.type === "sick" ? "selected" : ""}>مرضي</option><option value="leave" ${e.type === "leave" ? "selected" : ""}>إجازة</option><option value="resign" ${e.type === "resign" ? "selected" : ""}>استقالة</option></select></label>
+        <label class="f">النوع<select data-et><option value="sick" ${e.type === "sick" ? "selected" : ""}>مرضي</option><option value="leave" ${e.type === "leave" ? "selected" : ""}>إجازة</option><option value="resign" ${e.type === "resign" ? "selected" : ""}>${e.leave_kind === "dismiss" ? "فصل" : "استقالة"}</option></select></label>
         <label class="f">نوع الإجازة (لو إجازة)<select data-ek><option value="annual" ${e.kind !== "unpaid" ? "selected" : ""}>ج — إجازة (ليه رصيد)</option><option value="unpaid" ${e.kind === "unpaid" ? "selected" : ""}>خ — بدون أجر (ملوش رصيد)</option></select></label>
-        <div class="row"><label class="f">من (أو تاريخ الاستقالة)<input type="date" data-ef value="${esc(e.type === "resign" ? e.entry_date : (e.from || (isInj(e) && prevInjury(e) ? dayAfter(prevInjury(e).to || prevInjury(e).from) : "")))}"></label>
+        <div class="row"><label class="f">من (أو تاريخ ${e.leave_kind === "dismiss" ? "الفصل" : "الاستقالة"})<input type="date" data-ef value="${esc(e.type === "resign" ? e.entry_date : (e.from || (isInj(e) && prevInjury(e) ? dayAfter(prevInjury(e).to || prevInjury(e).from) : "")))}"></label>
         <label class="f">لحد<input type="date" data-eto value="${esc(e.to || "")}"></label></div>
         <div data-esick${e.type === "sick" ? "" : ' class="hidden"'}><span class="muted" style="font-size:12px;">لو مرضي:</span>${sickFields({ ...e, type: "sick" })}</div>
         <input aria-label="سبب التعديل" placeholder="سبب التعديل" data-note="${esc(e.id)}">
@@ -864,7 +865,7 @@ $("list").onclick = async e => {
     if ((type === "leave" || type === "sick") && !(await basicOk(ev.site, ev.nid, ev.code)))
       return show($("msg"), "err", `الإجازة والمرضي للأساسي بس في بيبسي وشيبسي والإمداد — ${ev.name} مش أساسي في ${ev.site}.`);
     if (type !== "resign") { const cm = await clashMsg(ev, id, f, t); if (cm) return show($("msg"), "err", cm); }
-    const extra = { type, type_ar: TY[type], edited: true, note: note || "اتعدل من الـ HR",
+    const extra = { type, type_ar: tyTxt({ type, leave_kind: ev.leave_kind }), edited: true, note: note || "اتعدل من الـ HR",
       original: ev.original || { type: ev.type, from: ev.from || "", to: ev.to || "", entry_date: ev.entry_date || "" } };
     if (type === "resign") Object.assign(extra, { entry_date: f, from: "", to: "", days: "", kind: "" });
     else Object.assign(extra, { from: f, to: t, days: String(workDays(f, t)), kind: type === "leave" ? box.querySelector("[data-ek]").value : "" });

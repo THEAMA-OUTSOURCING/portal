@@ -144,7 +144,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" data-tab="cases" data-ty="sick" aria-selected="true">مرضي وإصابة عمل <span class="tab-n" id="tn-sick"></span></button>
       <button class="tab" role="tab" data-tab="cases" data-ty="leave" aria-selected="false">إجازات <span class="tab-n" id="tn-leave"></span></button>
-      <button class="tab" role="tab" data-tab="cases" data-ty="resign" aria-selected="false">استقالات <span class="tab-n" id="tn-resign"></span></button>
+      <button class="tab" role="tab" data-tab="cases" data-ty="resign" aria-selected="false">استقالات وفصل <span class="tab-n" id="tn-resign"></span></button>
       <button class="tab" role="tab" data-tab="force" aria-selected="false">طلبات القوة <span class="tab-n" id="tn-force"></span></button>
       <button class="tab" role="tab" data-tab="absence" aria-selected="false">الغياب <span class="tab-n" id="tn-abs"></span></button>
       <button class="tab no-view" role="tab" data-tab="client" aria-selected="false" id="tab-client">مرحلة العميل <span class="tab-n" id="tn-client"></span></button>
@@ -159,7 +159,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
         <label class="f hidden" id="f-ty-wrap">النوع<select id="f-ty"><option value="">الكل</option><option value="sick">مرضي</option><option value="leave">إجازة</option><option value="resign">استقالة</option></select></label>
         <label class="f">بحث<input id="f-q" placeholder="الاسم أو الكود أو الرقم القومي أو الموقع"></label>
       </div>
-      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-top:8px;">الحالات جاية من: طلبات المشرفين في صفحة الحضور، ورفع الإكسيل هنا، وتطبيق الشرقية على Drive (بيتحدث كل ساعة). الإجازات والاستقالات والشرقية بيتم اعتمادها من HR تيما على طول؛ مرضي بيبسي والإمداد وشيبسي بس اللي بيستنى رد العميل بعد موافقة تيما، ولحد ما العميل يرد بيظهر في تقرير الحضور «في انتظار الاعتماد».</p></details>
+      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-top:8px;">الحالات جاية من: طلبات المشرفين في صفحة الحضور، ورفع الإكسيل هنا، وتطبيق الشرقية على Drive (بيتحدث كل ساعة). الإجازات والاستقالات والفصل والشرقية بيتم اعتمادها من HR تيما على طول؛ مرضي بيبسي والإمداد وشيبسي بس اللي بيستنى رد العميل بعد موافقة تيما، ولحد ما العميل يرد بيظهر في تقرير الحضور «في انتظار الاعتماد».</p></details>
       <div class="muted" id="sync" style="font-size:12px;"></div>
       <div class="msg" id="msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
     </div>
@@ -259,6 +259,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261222a"></script>
+<script type="module" src="page-hr.js?v=20261222b"></script>
 </body>
 </html>

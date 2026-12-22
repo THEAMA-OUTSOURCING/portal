@@ -303,7 +303,7 @@ async function applySharqiaEvents(list, from, to) {
     if (e.type === "resign") {
       if (!e.entry_date || e.entry_date > to) continue;
       for (const r of rs) { r.resigned = e.entry_date;
-        for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: "استقالة من " + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") }; }
+        for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: (e.leave_kind === "dismiss" ? "فصل من " : "استقالة من ") + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") }; }
       continue;
     }
     if (!e.from) continue;
@@ -595,7 +595,7 @@ function buildReportWorkbook(ExcelJS, R) {
   foot("إجمالي الحاضرين", d => pres(R.list, d), R.timed ? [hrsNum(R.list.reduce((a, r) => a + (r.otd || 0), 0)), hrsNum(R.list.reduce((a, r) => a + (r.otn || 0), 0))] : null);
   // دليل الألوان
   ws.addRow([]);
-  const legend = [["غ", "غايب", C.abs], ["ج", "إجازة", C.lvg], ["خ", "إجازة بدون أجر", C.lv], ["م", "مرضي", C.lv], ["س", "استقالة", C.lv], ["م؟", "مرضي في انتظار اعتماد العميل", C.wtTxt]];
+  const legend = [["غ", "غايب", C.abs], ["ج", "إجازة", C.lvg], ["خ", "إجازة بدون أجر", C.lv], ["م", "مرضي", C.lv], ["س", "استقالة / فصل", C.lv], ["م؟", "مرضي في انتظار اعتماد العميل", C.wtTxt]];
   legend.forEach(([k, v, color]) => { const row = ws.addRow([k, v]); row.getCell(1).font = { name: "Arial", bold: true, color: { argb: color } }; row.getCell(2).font = { name: "Arial", size: 9 }; });
   const l3 = ws.addRow(["", "جمعة أو عطلة رسمية"]); l3.getCell(1).fill = fill(C.off); l3.getCell(2).font = { name: "Arial", size: 9 };
   const l4 = ws.addRow(["", "يوم لسه ماتمش اعتماده من المحاسب"]); l4.getCell(1).fill = fill(C.unapp); l4.getCell(2).font = { name: "Arial", size: 9 };
