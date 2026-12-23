@@ -84,10 +84,24 @@ const placeOf = e => (e.site !== SHARQIA && e.site) || [e.company, e.loc].filter
 let ALL = [], ALL_LOADED = false, EDIT = null, CEDIT = null, XROWS = [], CROWS = [];
 // المستني واللي اتعدل بعد القرار واللي مستني العميل: بيتسمعلهم على طول (دول اللي الـ HR محتاجهم).
 // المعتمد والمرفوض: بيتحمّلوا بس لما الفلتر يتغيّر لهم — بدل ما الصفحة تقرا كل الحالات من أول يوم بصورها.
-const LIVE_P = new Map(), LIVE_C = new Map(), LIVE_W = new Map(), DECIDED = new Map();
+const LIVE_P = new Map(), LIVE_C = new Map(), LIVE_W = new Map(), LIVE_E = new Map(), DECIDED = new Map();
+// نتيجة السيرفر على الاستقالة / الفصل المعتمد (record — record_events.py): قبل 23-12 ماكانتش بتظهر في أي صفحة
+const msOf = t => t?.toMillis ? t.toMillis() : 0;
+// السيرفر رفض ينفّذ القرار ده (مش قرار أحدث منه): محتاجة الـ HR
+const srvErr = e => e.type === "resign" && e.status === "approved" && e.record?.result === "error" && !e.returned_on && msOf(e.decided_at) <= msOf(e.record.at);
+const isLeft = e => e.type === "resign" && e.record?.result === "مشى" && !e.returned_on;
+const LEFT_NOTE = "العامل متسجل «مشى» في السجل بسبب الحالة دي، ورفضها أو إرجاعها مش هيرجّعه «شغال» لوحده. لو لسه شغال: اعمله طلب إضافة بنفس الرقم القومي (هيرجع بكوده). ولو التاريخ بس غلط: رجّعها، صلّح التاريخ، واعتمدها تاني.";
+function recNote(e) {
+  if (srvErr(e)) return `السيرفر مانفذهاش: ${e.record.error || "خطأ"}\nدوس «رجّعها مستنية»، صلّحها، واعتمدها تاني.`;
+  if (isLeft(e) && (e.status === "rejected" || e.status === "pending")) return LEFT_NOTE;
+  if (e.type !== "resign" || e.status !== "approved" || e.returned_on) return "";
+  if (/^مش في السجل/.test(e.record?.result || "")) return "العامل مش في السجل، فماتسجلش «مشى». لو ليه طلب إضافة مستني: اعتمده، والخروج هيتنفذ لوحده بعده.";
+  if (!e.record && String(e.entry_date || "") > ymd(new Date())) return `هيتسجل «مشى» يوم ${dTxt(e.entry_date)}.`;
+  return "";
+}
 let LOADED_ST = "pending";
 function rebuild() {
-  const m = new Map(DECIDED);
+  const m = new Map(DECIDED); LIVE_E.forEach((v, k) => m.set(k, v));
   LIVE_C.forEach((v, k) => m.set(k, v)); LIVE_W.forEach((v, k) => m.set(k, v)); LIVE_P.forEach((v, k) => m.set(k, v));
   ALL = [...m.values()];
   const oldLv = [...LIVE_W.values()].filter(e => e.type !== "sick");
@@ -712,6 +726,9 @@ onAuthStateChanged(auth, async user => {
   const fill = (map, snap) => { map.clear(); snap.forEach(d => map.set(d.id, { id: d.id, ...d.data() })); };
   onSnapshot(evQ(where("status", "==", "pending")), snap => { fill(LIVE_P, snap); ALL_LOADED = true; rebuild(); }, onErr);
   onSnapshot(evQ(where("changed", "==", true)), snap => { fill(LIVE_C, snap); rebuild(); }, onErr);
+  // اللي السيرفر رفض ينفّذه بيظهر مع المستني. لو القراية دي فشلت باقي الصفحة شغالة عادي
+  onSnapshot(evQ(where("type", "==", "resign"), where("status", "==", "approved"), where("record.result", "==", "error")),
+    snap => { fill(LIVE_E, snap); LIVE_E.forEach((e, k) => { if (!srvErr(e)) LIVE_E.delete(k); }); rebuild(); }, err => console.warn("record errors:", err.message));
   onSnapshot(evQ(where("status", "==", "client_wait")), snap => { fill(LIVE_W, snap); rebuild(); }, onErr);
   try { const s = await getDoc(doc(db, "admin_tasks_status", "sharqia_sync")); const t = s.data()?.last_run?.toDate?.(); if (t) $("sync").textContent = "آخر تحديث للشرقية: " + dTxt(t, { time: true }); } catch (e) {}
 });
@@ -740,10 +757,10 @@ const byTitle = e => byTxt(e) !== (e.by_email || "") ? ` title="${esc(e.by_email
 function render() {
   const st = $("f-st").value, ty = $("f-ty").value, gr = $("f-gr").value, q = $("f-q").value.trim();
   // اللي اتعدل في الشيت بعد القرار بيظهر مع «مستني HR تيما» وفوق خالص، عشان محدش يفوّته
-  const needs = e => e.status === "pending" || !!e.changed;
-  const list = ALL.filter(e => (!st || e.status === st || (st === "pending" && e.changed)) && (!ty || e.type === ty) && (!gr || groupOf(e) === gr)
+  const needs = e => e.status === "pending" || !!e.changed || srvErr(e);
+  const list = ALL.filter(e => (!st || e.status === st || (st === "pending" && (e.changed || srvErr(e)))) && (!ty || e.type === ty) && (!gr || groupOf(e) === gr)
       && (!q || [e.name, e.code, e.nid, placeOf(e)].some(x => String(x || "").includes(q))))
-    .sort((a, b) => (b.changed ? 1 : 0) - (a.changed ? 1 : 0) || (needs(a) ? 0 : 1) - (needs(b) ? 0 : 1) || String(b.entry_date).localeCompare(String(a.entry_date)));
+    .sort((a, b) => (b.changed || srvErr(b) ? 1 : 0) - (a.changed || srvErr(a) ? 1 : 0) || (needs(a) ? 0 : 1) - (needs(b) ? 0 : 1) || String(b.entry_date).localeCompare(String(a.entry_date)));
   $("list").innerHTML = list.length ? list.map(e => {
     const toClient = needsClient(e);
     return `
@@ -768,6 +785,7 @@ function render() {
           ${e.decided_email && !e.client ? `<dt>القرار</dt><dd>${esc(e.decided_email)}${e.note ? ` — ${esc(e.note)}` : ""}</dd>` : e.note ? `<dt>ملاحظة</dt><dd>${esc(e.note)}</dd>` : ""}
         </dl>
         ${e.changed ? `<div class="warn">السطر اتعدل في الشيت بعد القرار — راجعه${changedHtml(e)}<div style="margin-top:4px;">«اعتماد» أو «رفض» بيتطبق على البيانات الجديدة دي.</div></div>` : ""}
+        ${recNote(e) ? `<div class="warn" style="white-space:pre-line;">${esc(recNote(e))}</div>` : ""}
         ${e.deleted_in_sheet ? `<div class="warn">السطر اتمسح من الشيت</div>` : ""}
       </div>
       ${EDIT === e.id ? `<div class="ft edit" style="flex-direction:column;align-items:stretch;background:#fffdf5">
@@ -898,14 +916,14 @@ $("list").onclick = async e => {
   }
   if (ds.back) {
     const st = ev.status === "client_wait" ? "مستنية رد العميل" : ev.status === "approved" ? "معتمدة" : ev.status === "rejected" ? "مرفوضة" : "متسجلة";
-    if (!(await ask(`${ev.name} — ${tyTxt(ev)} ${ev.from ? `من ${dTxt(ev.from)} لحد ${dTxt(ev.to)}` : ""}\nالحالة دي ${st} دلوقتي.\n\nترجّعها «مستنية HR تيما»؟ ${ev.status === "approved" || ev.client ? "الاعتماد ورد العميل هيتشالوا، ولازم يتم اعتمادها من الأول." : ev.status === "client_wait" ? "موافقة HR تيما هتتشال، ولازم توافق عليها تاني." : ev.status === "rejected" ? "الرفض هيتشال." : "القرار اللي عليها هيتشال."}`, { ok: "رجّعها", danger: true }))) return;
+    if (!(await ask(`${ev.name} — ${tyTxt(ev)} ${ev.from ? `من ${dTxt(ev.from)} لحد ${dTxt(ev.to)}` : ""}\nالحالة دي ${st} دلوقتي.\n\nترجّعها «مستنية HR تيما»؟ ${ev.status === "approved" || ev.client ? "الاعتماد ورد العميل هيتشالوا، ولازم يتم اعتمادها من الأول." : ev.status === "client_wait" ? "موافقة HR تيما هتتشال، ولازم توافق عليها تاني." : ev.status === "rejected" ? "الرفض هيتشال." : "القرار اللي عليها هيتشال."}${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "رجّعها", danger: true }))) return;
     return save(id, { status: "pending", decided_by: null, decided_email: null, decided_at: null, hr_ok_by: null, hr_ok_email: null, hr_ok_at: null, client: null, approved_days: null, client_limit: null }, "رجعت «مستني HR تيما».");
   }
   if (ds.cok) return save(id, clientUpd(ev, "approved", ev.from, ev.to, note), "اتسجل إن العميل وافق.");
   if (ds.crj) { if (!note) return show($("msg"), "err", `اكتب سبب رفض العميل لـ ${ev.name} في خانة الملاحظة الأول.`); if (!(await ask(`تسجل إن العميل رفض ${ev.name}؟`, { ok: "العميل رفض", danger: true }))) return; return save(id, clientUpd(ev, "rejected", "", "", note), "اتسجل إن العميل رفض."); }
   if (ds.rj) {
     if (!note) return show($("msg"), "err", `اكتب سبب الرفض لـ ${ev.name} في خانة الملاحظة الأول — السبب إجباري.`);
-    if (!(await ask(`ترفض ${ev.name} — ${tyTxt(ev)}؟\nالسبب: ${note}`, { ok: "ارفض", danger: true }))) return;
+    if (!(await ask(`ترفض ${ev.name} — ${tyTxt(ev)}؟\nالسبب: ${note}${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "ارفض", danger: true }))) return;
     const upd = { status: "rejected", note, decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(), changed: false };
     if (ev.changed && ev.changed_data) Object.assign(upd, chgOf(ev));   // القرار على آخر نسخة في الشيت
     return save(id, upd, "اترفضت.");
@@ -1005,6 +1023,9 @@ async function wqLoadHist() {
   } catch (err) { show($("wq-msg"), "err", err.message); }
   wqRender();
 }
+// معتمد ومستني تاريخه (خروج أو تغيير بتاريخ جاي — السيرفر بيكتب wait_until)
+const wqWait = e => e.status === "approved" && !e.applied_at && !!e.wait_until;
+const wqStTxt = e => wqWait(e) ? "هيتنفذ يوم " + dTxt(e.wait_until) : WQ_ST[e.status] || e.status;
 const wqDate = t => t?.toDate ? dTxt(t) : "";
 const wqInp = (k, v, attrs = "") => `<input data-wf="${esc(k)}" value="${esc(v ?? "")}" ${attrs}>`;
 // لو القيمة فاضية (عامل جديد اتضاف من غير نوع) أول اختيار «— اختار —» عشان الـ HR يختار بنفسه
@@ -1049,7 +1070,7 @@ const wqTwins = e => (e.kind === "leave" || e.kind === "change") && e.code && ["
 function wqTwinNote(e) {
   const t = wqTwins(e); if (!t.length) return "";
   const kinds = new Set([e.kind, ...t.map(x => x.kind)]);
-  const list = t.map(x => `${WQ_KIND[x.kind]} (${WQ_ST[x.status] || x.status}، ${wqDate(x.created_at)})`).join("، ");
+  const list = t.map(x => `${WQ_KIND[x.kind]} (${wqStTxt(x)}، ${wqDate(x.created_at)})`).join("، ");
   return `نفس العامل عليه طلب تاني مفتوح: ${list}.\n` + (kinds.has("leave") && kinds.has("change")
     ? "لو لسه شغال: اعتمد التغيير وارفض الخروج. لو مشي فعلاً: اعتمد الخروج وارفض التغيير."
     : "اعتمد واحد بس منهم وارفض التاني.");
@@ -1069,7 +1090,7 @@ function wqCard(e) {
   return `<div class="ev" data-wq="${esc(e.id)}">${img}
     <div class="bd">
       <div class="row" style="justify-content:space-between;align-items:center;"><span class="nm">${esc(e.name || e.code || "")}</span>
-        <span><span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${WQ_ST[e.status] || esc(e.status)}</span></span></div>
+        <span><span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${esc(wqStTxt(e))}</span></span></div>
       <div class="muted" style="font-size:12px;">${esc(e.site || e.branch || "")}${e.branch && e.branch !== e.site ? " — " + esc(e.branch) : ""} — ${esc(e.by_email || "")} ${wqDate(e.created_at)}${src}</div>
       ${wqFields(e, edit)}
       ${notes.map(n => `<div class="warn" style="white-space:pre-line;">${esc(n)}</div>`).join("")}
@@ -1090,14 +1111,16 @@ function wqCard(e) {
       <select data-wqr aria-label="سبب الرفض" style="padding:4px 6px;font-size:12px;border:1px solid #ddd;border-radius:8px;"><option value="">— سبب الرفض —</option>
         ${WQ_REJ.map(t => `<option value="rej:${esc(t)}">${esc(t)}</option>`).join("")}</select>
       <input data-wqwhy aria-label="ملاحظة للمشرف" placeholder="ملاحظة للمشرف" style="flex:1;min-width:140px;padding:4px 6px;font-size:12px;">
-      <button class="btn small" data-wqno="${esc(e.id)}">رفض نهائي</button></div>` : ""}
+      <button class="btn small" data-wqno="${esc(e.id)}">رفض نهائي</button></div>` : !VIEW && wqWait(e) ? `<div class="ft" style="flex-wrap:wrap;">
+      <span class="muted" style="font-size:12px;">تم اعتماده ومستني تاريخه. لو التاريخ غلط أو العامل رجع في كلامه:</span>
+      <button class="btn sec small" data-wqunw="${esc(e.id)}">رجّعه مستني</button></div>` : ""}
   </div>`;
 }
 function wqRow(e) {
   const src = e.source === "page" ? "" : /^sharqia_attendance_\d{4}_\d{2}$/.test(e.source || "") ? ` — من حضور الشرقية 2 ${["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"][+e.source.slice(-2) - 1] || ""}` : e.source === "excel" && e.company === "sharqia" ? ` — من حضور الشرقية (كود الشرقية ${e.portal_code || "—"}: كمّل ${e.nid ? "" : "الرقم القومي و"}التليفون)` : e.source === "excel" ? ` — من إكسيل ${e.company === "chipsy" ? "شيبسي" : "الإمداد"} (اكتب التليفون)` : " — من التعديلات القديمة";
   return `<button type="button" class="wq-row ${WQ.sel === e.id ? "on" : ""}" data-wqopen="${esc(e.id)}">
     <div class="row" style="justify-content:space-between;align-items:center;gap:6px;"><span class="nm">${esc(e.name || e.code || "")}</span>
-      <span>${wqTwins(e).length ? `<span class="pill s-error" title="نفس العامل عليه طلب تاني مفتوح">طلبين</span> ` : ""}<span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${WQ_ST[e.status] || esc(e.status)}</span></span></div>
+      <span>${wqTwins(e).length ? `<span class="pill s-error" title="نفس العامل عليه طلب تاني مفتوح">طلبين</span> ` : ""}<span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${esc(wqStTxt(e))}</span></span></div>
     <div class="muted">${esc(e.site || e.branch || "")}${e.branch && e.branch !== e.site ? " — " + esc(e.branch) : ""} — ${wqDate(e.created_at)}${src}</div></button>`;
 }
 function wqRender() {
@@ -1169,6 +1192,13 @@ $("wq-list").onclick = async ev => {
   const z = ev.target.closest("[data-wqzoom]");
   if (z) { $("zoom-img").src = (WQ.open.get(z.dataset.wqzoom) || WQ.hist.find(x => x.id === z.dataset.wqzoom))?.card_img || ""; return $("zoom").classList.remove("hidden"); }
   if (VIEW) return;
+  if (ev.target.dataset.wqunw) {
+    const w = WQ.open.get(ev.target.dataset.wqunw); if (!w) return;
+    if (!await ask(`ترجّع طلب ${WQ_KIND[w.kind]} — ${w.name || w.code} «مستني HR»؟\nمش هيتنفذ غير لما تعتمده تاني.`, { ok: "رجّعه" })) return;
+    try { await updateDoc(doc(db, "worker_events", w.id), { status: "pending" }); show($("wq-msg"), "ok", "رجع «مستني HR» — عدّل التاريخ واعتمده، أو ارفضه."); }
+    catch (err) { show($("wq-msg"), "err", "مارجعش: " + (err.code === "permission-denied" ? "يمكن اتنفذ خلاص، أو مش من فروعك." : err.message)); }
+    return;
+  }
   const ds = ev.target.dataset, id = ds.wqok || ds.wqsave || ds.wqno || ds.wqret; if (!id) return;
   const e = WQ.open.get(id); if (!e) return;
   if (ds.wqok && wqOwn(e)) return show($("wq-msg"), "err", "الطلب ده انت اللى باعته — لازم الـ HR يعتمده.");
@@ -1214,7 +1244,8 @@ $("wq-list").onclick = async ev => {
     if (!ds.wqsave) { WQ.sel = null; wqRender(); }
     show($("wq-msg"), "ok", ds.wqno ? "اترفض — المشرف هيشوف السبب." : ds.wqret ? "تم رده للمشرف — هيوصله إشعار بالناقص، والطلب هيرجعلك «مستني» أول ما يستكمل."
       : ds.wqsave ? "اتحفظ التعديل." + (e.kind === "hire" && !(upd.phone ?? e.phone) ? " التليفون لسه ناقص — هيتطلب وقت الاعتماد." : "")
-      : e.kind === "hire" ? "تم الاعتماد — الكود هيطلع خلال ثواني (هيظهر في «اتنفذ» وفي «بيانات العمال ← أكواد جديدة»)." : "تم الاعتماد — هيتسجل في السجل خلال ثواني.");
+      : e.kind === "hire" ? "تم الاعتماد — الكود هيطلع خلال ثواني (هيظهر في «اتنفذ» وفي «بيانات العمال ← أكواد جديدة»)." : (() => { const d = { ...e, ...upd }, day = d.kind === "leave" ? d.left_date : d.effective; return String(day || "") > ymd(new Date()); })()
+        ? "تم الاعتماد — تاريخه لسه ماجاش، فهيتنفذ لوحده في ميعاده." : "تم الاعتماد — هيتسجل في السجل خلال ثواني.");
     if (secErr) show($("wq-msg"), "warn", $("wq-msg").textContent + secErr);
   } catch (err) { ev.target.disabled = false; show($("wq-msg"), "err", "ماتحفظش: " + (err.code === "permission-denied" ? "مش مسموح (يمكن الطلب مش من فروعك، أو اتعدل من حد تاني)." : err.message)); }
 };
