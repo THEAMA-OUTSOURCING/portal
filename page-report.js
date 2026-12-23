@@ -360,7 +360,7 @@ async function applySharqiaEvents(list, from, to) {
 // ===== تقرير الإجازات (ج) / المرضي: سطر لكل حالة معتمدة نهائي =====
 const LV_TITLE = { annual: "إجازات", sick: "مرضي" };
 async function leaveReport(from, to, sel, jobF, kind) {
-  const site = realSite(sel);
+  const site = realSite(sel), tok = S.rTok;
   show($("r-msg"), "info", "بيحمّل...");
   evDocs(from);   // بتبدأ دلوقتي مع الحضور مش بعده — ولو فشلت، التقرير بيقف تحت عند قرايتها
   try {
@@ -393,7 +393,7 @@ async function leaveReport(from, to, sel, jobF, kind) {
         reason: [e.sick_kind === "injury" ? "إصابة عمل" : "", e.cause || e.reason || "", nOk < Infinity ? `العميل اعتمد ${nOk} من ${e.days}` : ""].filter(Boolean).join(" — "), note: e.note || "",
         flag: e.deleted_in_sheet ? "اتمسح من الشيت" : e.changed ? "اتعدل في الشيت ولسه مستني مراجعة الـ HR" : "" });
     }
-    const sp = await splitSharqia(list, sel); if (sp.err) return show($("r-msg"), "err", sp.err);
+    const sp = await splitSharqia(list, sel); if (tok !== S.rTok) return; if (sp.err) return show($("r-msg"), "err", sp.err);
     if (sp.list !== list) { list.length = 0; list.push(...sp.list); }
     const jobs = [...new Set(list.map(r => r.job).filter(Boolean))].sort();
     $("r-job").innerHTML = `<option value="">كل الوظايف</option>` + jobs.map(j => `<option ${j === jobF ? "selected" : ""}>${esc(j)}</option>`).join("");
@@ -411,7 +411,7 @@ async function leaveReport(from, to, sel, jobF, kind) {
     $("r-sum").textContent = `${cnt(rows.length, "حالة")} · ${cnt(ppl, "عامل")} · ${cnt(tot, "يوم")} في الفترة (من غير الجمعة) · الحالات المعتمدة من الـ HR بس`;
     $("r-out").classList.remove("hidden"); hide($("r-msg")); filterRows();
     $("r-print").disabled = false; $("r-xlsx").disabled = false;
-  } catch (e) { show($("r-msg"), "err", "التقرير ماطلعش: " + readErr(e)); }
+  } catch (e) { if (tok === S.rTok) show($("r-msg"), "err", "التقرير ماطلعش: " + readErr(e)); }
 }
 async function leaveXlsx(R) {
   const ExcelJS = await loadExcelJS();
@@ -442,9 +442,9 @@ async function leaveXlsx(R) {
 
 // ===== التقرير =====
 $("r-go").onclick = async () => {
-  const [from, to] = period();
+  const [from, to] = period(), tok = S.rTok = (S.rTok || 0) + 1;   // tok: لو اتطلب تقرير تاني قبل ده ما يخلص، القديم مايظهرش فوقه
   clearReport();   // لو التحميل فشل، التقرير القديم مايفضلش على الشاشة وزرايره شغالة كأنه الجديد
-  if (!from || !to || from > to) return show($("r-msg"), "err", "الفترة مش صحيحة.");
+  if (![from, to].every(x => /^\d{4}-\d{2}-\d{2}$/.test(x)) || from > to) return show($("r-msg"), "err", "الفترة مش صحيحة.");
   const sel = $("r-site").value, site = realSite(sel), jobF = $("r-job").value, onlyApp = $("r-approved").checked;
   if (S.office && $("r-kind").value !== "att") return leaveReport(from, to, sel, jobF, $("r-kind").value);
   show($("r-msg"), "info", "بيحمّل...");
@@ -484,7 +484,7 @@ $("r-go").onclick = async () => {
     }
     let list = Object.values(rows);
     await applySharqiaEvents(list, from, to);   // المشرف كمان (ت11): طلبات مواقعه المعتمدة بتبان زي المكتب
-    const sp = await splitSharqia(list, sel); if (sp.err) return show($("r-msg"), "err", sp.err); list = sp.list;
+    const sp = await splitSharqia(list, sel); if (tok !== S.rTok) return; if (sp.err) return show($("r-msg"), "err", sp.err); list = sp.list;
     if (!list.length) { $("r-out").classList.add("hidden"); return show($("r-msg"), "warn", "مفيش حضور متأكد في الفترة دي."); }
     const jobs = [...new Set(list.map(r => r.job))].sort();
     $("r-job").innerHTML = `<option value="">كل الوظايف</option>` + jobs.map(j => `<option ${j === jobF ? "selected" : ""}>${esc(j)}</option>`).join("");
@@ -521,7 +521,7 @@ $("r-go").onclick = async () => {
     $("r-sum").textContent = `${cnt(list.length, "عامل")} · ${cnt(days.length, "يوم")} حضور متأكد · ${unapp} لسه ماتمش اعتماده · رفع متأخر: ${cnt(late, "مرة")}` + (timed && nBad ? ` · ${cnt(nBad, "يوم")} ${nBad === 1 ? "وقته" : "وقتهم"} محتاج مراجعة (برتقالي) ومش محسوب في الإضافي` : "") + (Object.keys(hol).length ? ` · العطلات: ${Object.entries(hol).filter(([d]) => d >= from && d <= to).map(([d, n]) => d.slice(8) + " " + n).join("، ")}` : "");
     $("r-out").classList.remove("hidden"); hide($("r-msg")); filterRows();
     $("r-print").disabled = false; $("r-xlsx").disabled = false;
-  } catch (e) { show($("r-msg"), "err", "التقرير ماطلعش: " + readErr(e)); }
+  } catch (e) { if (tok === S.rTok) show($("r-msg"), "err", "التقرير ماطلعش: " + readErr(e)); }
 };
 $("r-print").onclick = () => window.print();
 // بحث سريع في الجدول المعروض (الاسم / الرقم القومي / الكود)
@@ -819,13 +819,13 @@ function renderA(keep = false) {
   const st = $("a-st").value, mmOnly = $("a-mm").checked, prev = A;
   A = (AL.docs || []).filter(d => (!st || (st === "open" ? d.status !== "approved" : d.status === st)) && (!mmOnly || isMm(d)))
     .sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site));
-  if (keep) Object.keys(prev).filter(k => isNaN(k)).forEach(k => { A[k] = prev[k]; });
+  Object.keys(prev).filter(k => isNaN(k)).forEach(k => { A[k] = prev[k]; });
   $("a-list").innerHTML = A.length ? A.map((d, i) => {
     const e = Object.values(d.entries || {}), reps = e.filter(x => x.rep).length, sup = e.filter(x => x.by === "sup").length;
     return `<tr><td>${esc(d.site)}</td><td>${esc(dTxt(d.date, { day: true }))}</td><td>${esc(d.counts?.present ?? "")}</td><td>${esc(d.counts?.absent ?? "")}</td><td>${reps}</td><td>${mmCell(d)}</td><td>${sup}</td>
       <td class="muted">${whoTag(d.confirmed_email, d.confirmed_by && d.confirmed_by === d.reviewed_by ? "الإقليمى" : "مشرف " + d.site)}${d.late ? ` <span class="pill p-late">متأخر</span>` : ""}${d.reviewed_email ? `<br>راجعه: ${whoTag(d.reviewed_email, "الإقليمى")}${d.review_late ? ` <span class="pill p-late">متأخر</span>` : ""}` : ""}</td>
       <td>${apState(d)}${d.reopened_at && d.status === "confirmed" ? ` <span class="pill p-wait">اترجع للمشرف</span>` : ""}</td>
-      <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
+      <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? (d.source === "excel" && S.role !== "admin") ? "" : `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
   }).join("") : `<tr><td colspan="10" class="muted">مفيش${AL.docs?.length ? " — جرّب حالة تانية أو شيل «فيها عجز أو زيادة بس»" : ""}.</td></tr>`;
   $("a-all").disabled = !A.some(canAp);
   renderQ();
@@ -987,12 +987,13 @@ $("a-list").onclick = async e => {
     return;
   }
   const i = t.dataset.ap ?? t.dataset.un; if (i === undefined || !S.canApprove) return;
+  const d = A[+i]; if (!d) return;   // اليوم اللي اتداس عليه — القايمة ممكن تتغير قبل ما القراية تخلص
   if (t.dataset.un && !await ask("تلغي الاعتماد؟ الإقليمي هيقدر يعدّل اليوم تاني.", { ok: "الغي الاعتماد", danger: true })) return;
   if (t.dataset.ap) {   // الحاضرين أكتر من المطلوب: الاعتماد ممنوع (ب8) — ولو العدد المطلوب ماتقراش برضه ممنوع (ب1)
-    const d = A[+i], why = await approveBlock(d);
+    const why = await approveBlock(d);
     if (why) return show($("a-msg"), "err", `مينفعش تعتمد ${d.site} يوم ${dTxt(d.date)}: ` + why);
   }
-  try { await setStatus(A[+i], !!t.dataset.ap); $("a-detail").classList.add("hidden"); $("a-go").click(); } catch (er) { show($("a-msg"), "err", "مااتحفظش: " + er.message); }
+  try { await setStatus(d, !!t.dataset.ap); $("a-detail").classList.add("hidden"); $("a-go").click(); } catch (er) { show($("a-msg"), "err", "مااتحفظش: " + er.message); }
 };
 // ترتيب الكشف الورقي لأيام اتأكدت قبل ما الترتيب يتسجل مع اليوم: من ترتيب الكشف الحالي للموقع (كشف العمال + الترتيب + الخطة)
 const ORD_CACHE = {};
@@ -1182,7 +1183,7 @@ $("a-dlist").addEventListener("change", e => {
   refreshHrs(e.target.closest("tr"));
 });
 $("a-esave").onclick = async () => {
-  const d = A.cur; if (!d) return;
+  const d = A.cur; if (!d) return show($("a-msg"), "err", "القايمة اتحدّثت — افتح التفاصيل تاني.");
   const entries = JSON.parse(JSON.stringify(d.entries || {})); let n = 0;
   const timed = TIME_SITES.includes(d.site), bad = [], over = [], flipped = []; let fixed = 0;
   // أقصى وردية 12 ساعة: لو الحضور والانصراف معكوسين بيتعدلوا لوحدهم، ولو أكتر من 12 ساعة برضه ماينفعش يتحفظ

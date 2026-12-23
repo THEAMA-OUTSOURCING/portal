@@ -103,15 +103,16 @@ async function openDay() {
   const tok = S.openTok = (S.openTok || 0) + 1;
   S.unsubPages?.(); S.unsubDay?.();
   S.unsubPages = S.unsubDay = null;
-  S.pages = []; S.day = null; S.plan = {}; S.secPlan = {}; S.choice = {}; S.xpick = {}; S.xq = {}; S.xunpick = new Set(); S.mpick = {}; S.munpick = new Set(); S.mwarn = {};
+  S.pages = []; S.day = null; S.plan = {}; S.secPlan = {}; S.choice = {}; S.xpick = {}; S.mine = new Set(); S.xq = {}; S.xunpick = new Set(); S.mpick = {}; S.munpick = new Set(); S.mwarn = {};
   hide($("up-msg")); hide($("c-msg"));
   // مواقع شيبسي والإمداد: حضورها إكسيل من الأدمن، فالمشرف ليه الكشف والبطايق والطلبات بس (من غير تصوير ولا تأكيد)
   S.photo = ATT_SITES.includes(S.site) && !S.office;
   S.timed = S.photo && TIME_SITES.includes(S.site);   // حضور وانصراف بالساعة
   // الجمعة والعطلة الرسمية مفيهمش غياب: اللي اتقرا حاضر بيتحضر، والباقي من غير ما المشرف يحدد —
   // الجمعة: «مش شغال» (الخانة فاضية في التقارير والبصمة)، العطلة الرسمية: ط
-  S.off = await offDayOf(S.date);
-  if (tok !== S.openTok) return;
+  const off = await offDayOf(S.date);
+  if (tok !== S.openTok) return;   // قبل ما تتكتب: يوم قديم رده اتأخر كان بيمسح علامة الجمعة من اليوم الجديد (23-12)
+  S.off = off;
   $("upload-card").classList.toggle("hidden", !S.photo);
   $("force-card").classList.toggle("hidden", S.photo);
   $("app").querySelector("h1").textContent = S.photo ? "تسجيل الحضور" : S.office ? "الكشف" : "الكشف والطلبات";
@@ -151,9 +152,14 @@ async function openDay() {
   if (tok !== S.openTok) return;
   S.unsubPages?.(); S.unsubDay?.();
 
-  S.unsubDay = onSnapshot(doc(db, "att_days", S.site + "__" + S.date), snap => {
+  // includeMetadataChanges: لحد ما السيرفر يرد، النسخة دي من الموبايل بس (hasPendingWrites) — ماينفعش تتعرض «أكد اليوم» (23-12)
+  S.unsubDay = onSnapshot(doc(db, "att_days", S.site + "__" + S.date), { includeMetadataChanges: true }, snap => {
+    if (snap.metadata?.hasPendingWrites) { show($("day-state"), "warn", "لسه بيتبعت للسيرفر… ماتقفلش الصفحة. لو النت مقطوع، اليوم لسه ماتسجلش."); return; }
     S.day = snap.exists() ? snap.data() : null;
     if (S.day) {
+      // اللي المستخدم ده غيّره بإيده بس بيفضل، والباقي من آخر نسخة على السيرفر — كان بيفضل قديم ويتكتب فوق تعديل غيره
+      const mineRep = {}, mineCh = {}; S.mine.forEach(c => { if (S.rep[c]) mineRep[c] = S.rep[c]; if (c in S.choice) mineCh[c] = S.choice[c]; });
+      S.rep = {};
       const fromSaved = {};
       Object.entries(S.day.entries || {}).forEach(([c, e]) => { fromSaved[c] = e.s === "L" && e.c === "ق" ? "Q" : e.s; if (e.rep && !S.rep[c]) S.rep[c] = e.rep;
         // بديل متسجل قبل كده بمفتاح تاني (كوده بدل R+الرقم القومي): الصفحة بتعرضه بـ R+الرقم القومي، فحالته المحفوظة تتنقل عليه
@@ -163,7 +169,8 @@ async function openDay() {
         // صف بخط اليد المشرف اختار صاحبه بنفسه: الاختيار بيرجع زي ما اتحفظ
         if (e.xk && !(e.xk in S.xpick) && !S.xunpick.has(e.xk)) S.xpick[e.xk] = e.moved ? "M:" + e.nid : e.sub ? (e.nid || e.code) : c; });
       if (S.off === "fri") S.roster.forEach(w => { if (!(w.code in fromSaved)) fromSaved[w.code] = "O"; });
-      S.choice = { ...fromSaved, ...S.choice };
+      S.choice = { ...fromSaved, ...mineCh };
+      S.mine.forEach(c => { if (mineRep[c]) S.rep[c] = mineRep[c]; else delete S.rep[c]; });
       const t = dTxt(S.day.confirmed_at?.toDate ? S.day.confirmed_at : null, { time: true });
       const rt = dTxt(S.day.reviewed_at?.toDate ? S.day.reviewed_at : null, { time: true });
       if (S.day.status === "approved") show($("day-state"), "ok", S.admin ? "اليوم ده تم اعتماده من المحاسب. تقدر تعدّل فيه كأدمن، والاعتماد هيفضل زي ما هو." : "اليوم ده تم اعتماده من المحاسب، ومينفعش يتعدل.");
@@ -186,14 +193,14 @@ async function onFiles(e) {
   const files = [...e.target.files]; e.target.value = "";
   if (!files.length) return;
   if (lockedForMe()) return show($("up-msg"), "err", S.day?.status === "approved" ? "اليوم ده تم اعتماده، مينفعش يترفعله صور." : "الإقليمي راجع اليوم ده، مينفعش يترفعله صور. كلّمه لو فيه تعديل.");
-  const u = auth.currentUser;
+  const u = auth.currentUser, site = S.site, date = S.date;
   let ok = 0;
   for (let i = 0; i < files.length; i++) {
     show($("up-msg"), "info", `بيرفع صورة ${i + 1} من ${files.length}...`);
     try {
       const image = await compress(files[i]);
       await addDoc(collection(db, "att_pages"), {
-        site: S.site, date: S.date, image, uploaded_by: u.uid, uploaded_email: actorEmail(u),
+        site, date, image, uploaded_by: u.uid, uploaded_email: actorEmail(u),
         status: "pending", created_at: serverTimestamp()
       });
       ok++;
@@ -464,6 +471,7 @@ function repTimes(entries) {
       return;
     }
     if (e.s !== "A" || !e.rep) return;
+    if (e.rep.in && e.rep.min != null && !e.rep.t_issue) return;   // المحاسب راجعها: ماترجعش «ساعة مقترحة»
     const helper = isHelperJob(e.job);
     let t, src;
     if (S.prevIn[code] && (helper || S.prevOut[code])) { t = { in: S.prevIn[code], out: S.prevOut[code] }; src = "وردية الأصلي امبارح"; }
@@ -477,6 +485,7 @@ function repTimes(entries) {
 // الحالة: اختيار المشرف، وإلا القراية. في مواقع الساعات: المشطوب وفي ملاحظاته «مأمورية» = حاضر، و«توقف» = ق (Q)
 function defOf(k, r) {
   const v = defOf0(k, r);
+  if (S.off && v == null && r?.s === "P") return null;   // متقري «حاضر» بس مش متأكد (خط إيد / رقم مش واضح): لازم قرار، زي الأيام العادية (23-12)
   return S.off && v !== "P" && v !== "Q" ? "O" : v;   // جمعة/عطلة: اللي مش حاضر = مش شغال / ط، مش غياب
 }
 function defOf0(k, r) {
@@ -570,8 +579,15 @@ function dayRoster() {
   saved.forEach(([k, e]) => { if (!used.has(k)) out.push({ code: k, name: e.name || "", nid: e.nid || "", job: e.job || "", type: e.type || "", past: true }); });
   return out;
 }
+// صورة اتبدّلت بعد ما اليوم اتأكد: اللي حالته كانت من قراية الصورة القديمة (by = ai) ياخد القراية الجديدة.
+// اليوم «مستني مراجعة الإقليمي» بس — اللي اتراجع أو تم اعتماده حالاته مابتتغيرش لوحدها، واللي حد غيّره بإيده كمان
+function dropOldReads() {
+  const E = S.day?.entries; if (!E || S.day.status !== "confirmed") return;
+  const live = new Set(livePages().map(p => p.id)), now = { ...aiState(), ...aiSubs() };
+  Object.entries(now).forEach(([k, r]) => { const e = E[k]; if (e && e.by === "ai" && e.page && !live.has(e.page) && !S.mine.has(k)) delete S.choice[k]; });
+}
 function render() {
-  S.roster = dayRoster();
+  S.roster = dayRoster(); dropOldReads();
   const busy = S.pages.filter(p => p.status === "pending" || p.status === "reading").length;
   const SL = pageSlots();
   $("pages").innerHTML = SL.list.map(p => {
@@ -759,7 +775,7 @@ function render() {
 
 $("workers").addEventListener("click", e => {
   const b = e.target.closest("button[data-c]"); if (!b) return;
-  S.choice[b.dataset.c] = b.dataset.v;
+  S.choice[b.dataset.c] = b.dataset.v; S.mine.add(b.dataset.c);
   if (!repOn(b.dataset.v)) delete S.rep[b.dataset.c];   // البديل للغايب بس (والجمعة: للي مجاش)
   render();
 });
@@ -800,7 +816,7 @@ $("back-sup").addEventListener("click", async () => {
 
 // ===== التأكيد =====
 $("confirm").addEventListener("click", async () => {
-  const ai = aiState(), u = auth.currentUser;
+  const ai = aiState(), u = auth.currentUser, tok = S.openTok, site = S.site, date = S.date;
   // البدلاء المختارين: نفس الوظيفة والقسم (الأدمن اتسأل وقت الاختيار)
   if (!S.admin) {
     await ensureOrder();
@@ -817,6 +833,7 @@ $("confirm").addEventListener("click", async () => {
   // ترتيب الكشف الورقي (زي المطبوع) — الاعتماد بيعرض الأسماء بيه
   let ordMap = new Map();
   try { ordMap = printOrder({ roster: S.roster, subs: restSubs(), order: await loadOrder(S.site), plan: planNow() }); } catch (e) {}
+  if (tok !== S.openTok) return show($("c-msg"), "err", "الموقع أو اليوم اتغير قبل ما التأكيد يخلص — مااتسجلش حاجة. ارجع لليوم وأكد تاني.");
   for (const w of S.roster) {
     const r = ai[w.code];
     const s = defOf(w.code, r);
@@ -839,7 +856,7 @@ $("confirm").addEventListener("click", async () => {
     if (s === "A" && S.rep[w.code]) entries[w.code].rep = S.rep[w.code];
     if (s === "Q") Object.assign(entries[w.code], { s: "L", c: "ق" });   // توقف: بيترفع ق على البصمة
     if (s === "O") Object.assign(entries[w.code], { s: "L", c: "ط" });   // عطلة رسمية ومحضرش: ط
-    if (S.timed && s === "P") Object.assign(entries[w.code], timeEntry(r, w.job, S.prevIn[w.code]));
+    if (S.timed && s === "P") Object.assign(entries[w.code], keptTimes(w.code, r?.page) || timeEntry(r, w.job, S.prevIn[w.code]));
   }
   // بدلاء الراحات المطبوعين: بيتسجلوا لو حاضرين بس (البدلاء برّه نظام الغياب)
   const usedRep = new Set(Object.values(S.rep).map(x => x.nid).filter(Boolean));
@@ -871,7 +888,7 @@ $("confirm").addEventListener("click", async () => {
     entries[k] = { name: r.w.name, nid: r.w.nid || "", code: r.w.code || "", job: r.w.job || "", type: r.w.type || "بديل", sub: true, s: "P", ai: r.s,
       by: S.choice[k] && S.choice[k] !== r.s ? "sup" : "ai", note: r.note || "", page: r.page || "", ...(r.xk ? { xk: r.xk } : {}) };
     if (ordMap.has(k)) entries[k].ord = ordMap.get(k);
-    if (S.timed) Object.assign(entries[k], timeEntry(r, r.w.job, S.prevIn[k]));
+    if (S.timed) Object.assign(entries[k], keptTimes(k, r.page) || timeEntry(r, r.w.job, S.prevIn[k]));
     P++; subsP++;
   }
   // اللي اشتغلوا هنا اليوم ده واتنقلوا بعدها (اتسجلوا من كارت الصفوف المش متطابقة)
@@ -881,9 +898,16 @@ $("confirm").addEventListener("click", async () => {
     if (usedRep.has(nid)) return show($("c-msg"), "err", `${m.w.name} متسجل حاضر في صفه، ومختار كمان بديل لعامل غايب. شيله من واحد منهم.`);
     entries[k] = m.saved ? { ...m.saved } : { name: m.w.name, nid, code: m.w.code && !m.w.code.startsWith("N") ? m.w.code : "", job: m.w.job || "", type: m.w.type || "بديل",
       sub: true, moved: true, now_site: m.w.site || "", s: "P", ai: m.r.s, by: "sup", note: m.r.note || "", page: m.r.page || "", ...(m.r.xk ? { xk: m.r.xk } : {}),
-      ...(S.timed ? timeEntry(m.r, m.w.job, S.prevIn[k]) : {}) };
+      ...(S.timed ? keptTimes(k, m.r?.page) || timeEntry(m.r, m.w.job, S.prevIn[k]) : {}) };
     P++; subsP++;
   }
+  // بديل المحاسب ضافه من الاعتماد ومالوش صف في الصور: بيفضل، إلا لو نفس الشخص متسجل في سطر تاني
+  const inDay = new Set([...usedRep, ...Object.values(entries).map(e => e.nid)].filter(Boolean));
+  for (const [k, e] of Object.entries(S.day?.entries || {})) {
+    if (!e.sub || e.by !== "acc" || e.rep_for || entries[k] || inDay.has(e.nid)) continue;
+    entries[k] = { ...e }; subsP++; if (e.s === "P") P++; else if (e.c === "ق") Qn++;
+  }
+  if (S.timed) for (const [k, e] of Object.entries(entries)) if (e.rep_for && e.rep_for === S.day?.entries?.[k]?.rep_for) Object.assign(e, keptTimes(k) || {});
   if (S.timed) repTimes(entries);
   if (S.over.length) {
     try {
@@ -894,19 +918,24 @@ $("confirm").addEventListener("click", async () => {
   }
   const wrong = livePages().filter(wrongSite);
   if (wrong.length && !await ask(`فيه ${fmt(wrong.length)} صورة معظم أساميها مش من كشف ${S.site} — غالباً اترفعت على الموقع الغلط.\nتأكد الحضور برضه؟`)) return;
+  // بعد ما الحفظ ينجح: اللي اتبعت مابقاش «تعديل بإيدي» فأي تعديل من حد تاني يظهر. واللي اتغيّر بعد الضغط بيفضل
+  const mineNow = [...S.mine].map(c => [c, S.choice[c], S.rep[c]]);
+  const sent = () => { if (tok === S.openTok) mineNow.forEach(([c, v, r]) => { if (S.choice[c] === v && S.rep[c] === r) S.mine.delete(c); }); };
+  const other = () => tok === S.openTok ? "" : ` (${site} يوم ${dTxt(date)})`;   // فتح يوم تاني قبل ما الرد يوصل
   if (S.admin && S.day) {
     const stName = { confirmed: "مستني مراجعة الإقليمي", reviewed: "مستني الاعتماد", approved: "معتمد" }[S.day.status] || S.day.status;
     if (!await ask(`تعديل أدمن على ${S.site} يوم ${dTxt(S.date)}:\nحاضر ${P} — ${offTxt(A, On)}${Qn ? ` — توقف ${Qn}` : ""}\n\nحالة اليوم هتفضل «${stName}».`)) return;
-    $("confirm").disabled = true;
+    $("confirm").disabled = true; S.saving = true; show($("c-msg"), "info", "بيتحفظ… ماتقفلش الصفحة.");
     try {
-      await updateDoc(doc(db, "att_days", S.site + "__" + S.date), {
+      await updateDoc(doc(db, "att_days", site + "__" + date), {
         entries, counts: { present: P, absent: A, ...(Qn ? { stop: Qn } : {}), total: S.roster.length + subsP },
         pages: livePages().map(p => p.id), admin_edited_by: u.uid, admin_edited_at: serverTimestamp() });
-      show($("c-msg"), "ok", `اتحفظ التعديل ✓ — اليوم لسه «${stName}».`);
+      sent();
+      show($("c-msg"), "ok", `اتحفظ التعديل ✓${other()} — اليوم لسه «${stName}».`);
     } catch (err) {
       show($("c-msg"), "err", "ماتحفظش: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : err.message));
     }
-    $("confirm").disabled = false;
+    $("confirm").disabled = false; S.saving = false;
     return;
   }
   const late = new Date() > deadlineOf(S.date);
@@ -915,40 +944,51 @@ $("confirm").addEventListener("click", async () => {
   const sumTxt = `تأكيد حضور ${S.site} يوم ${dTxt(S.date)}:\nحاضر ${P} — ${offTxt(A, On)}${Qn ? ` — توقف ${Qn}` : ""}`;
   const newLate = late && !reopened() && !(S.regional ? S.day?.review_late : S.day?.late);
   if (!await ask(newLate ? `اتأخرت في رفع حضور يوم ${dTxt(S.date)}.\nدي المرة ${ordinal(nth)} الشهر ده.\nالتأخير بيتسجل وبيأثر على تقييمك وراتبك.\n\n${sumTxt}` : sumTxt, { ok: "أكّد الحضور" })) return;
-  $("confirm").disabled = true;
+  $("confirm").disabled = true; S.saving = true; show($("c-msg"), "info", "بيتبعت للسيرفر… ماتقفلش الصفحة لحد ما تظهر «اتأكد الحضور ✓».");
   try {
+    const D = S.day, wasRe = reopened();   // المحاولة التانية (ساعة الموبايل) على نفس اليوم حتى لو اتفتح غيره
     const base = {
-      site: S.site, date: S.date, entries,
+      site, date, entries,
       counts: { present: P, absent: A, ...(Qn ? { stop: Qn } : {}), total: S.roster.length + subsP },
       pages: livePages().map(p => p.id),
     };
     // L = «متأخر»: محسوبة هنا بساعة الموبايل، والـ Rules بتحكم بوقت السيرفر وبتقبل قيمة واحدة بس
     // اليوم اللي اترجع للمشرف: التأخير بيفضل زي ما كان، وبيانات الإرجاع بتتنقل زي ما هي
-    const ro = reopened() ? { reopened_by: S.day.reopened_by, reopened_email: S.day.reopened_email ?? "", reopened_at: S.day.reopened_at } : {};
+    const ro = wasRe ? { reopened_by: D.reopened_by, reopened_email: D.reopened_email ?? "", reopened_at: D.reopened_at } : {};
     const save = L0 => {
-      const L = reopened() ? !!(S.regional ? S.day.review_late : S.day.late) : L0;
+      const L = wasRe ? !!(S.regional ? D.review_late : D.late) : L0;
       if (S.regional) {
         // الإقليمي: مراجعة (لو المشرف مارفعش، الإقليمي بيرفع ويراجع مرة واحدة)
-        const sup = S.day?.confirmed_at ? { late: !!S.day.late, confirmed_by: S.day.confirmed_by, confirmed_email: S.day.confirmed_email || "", confirmed_at: S.day.confirmed_at }
+        const sup = D?.confirmed_at ? { late: !!D.late, confirmed_by: D.confirmed_by, confirmed_email: D.confirmed_email || "", confirmed_at: D.confirmed_at }
           : { late: L, confirmed_by: u.uid, confirmed_email: actorEmail(u), confirmed_at: serverTimestamp() };
-        return setDoc(doc(db, "att_days", S.site + "__" + S.date), { ...base, ...sup, ...ro, status: "reviewed",
-          review_late: L || !!S.day?.review_late, reviewed_by: u.uid, reviewed_email: actorEmail(u), reviewed_at: serverTimestamp() });
+        return setDoc(doc(db, "att_days", site + "__" + date), { ...base, ...sup, ...ro, status: "reviewed",
+          review_late: L || !!D?.review_late, reviewed_by: u.uid, reviewed_email: actorEmail(u), reviewed_at: serverTimestamp() });
       }
-      return setDoc(doc(db, "att_days", S.site + "__" + S.date), { ...base, ...ro, status: "confirmed",
-        late: L || !!S.day?.late, confirmed_by: u.uid, confirmed_email: actorEmail(u), confirmed_at: serverTimestamp() });
+      return setDoc(doc(db, "att_days", site + "__" + date), { ...base, ...ro, status: "confirmed",
+        late: L || !!D?.late, confirmed_by: u.uid, confirmed_email: actorEmail(u), confirmed_at: serverTimestamp() });
     };
     // لو ساعة الموبايل مش مظبوطة الحفظ بيترفض — بنجرب مرة تانية بالقيمة التانية (لو الرفض لسبب تانى هيترفض برضه)
     let used = late;
     try { await save(late); }
     catch (err) { if (err.code !== "permission-denied") throw err; await save(!late); used = !late; }
-    show($("c-msg"), "ok", used === late ? "اتأكد الحضور ✓"
+    sent();
+    show($("c-msg"), "ok", used === late ? "اتأكد الحضور ✓" + other()
       : used ? "اتأكد الحضور ✓ — بس اتسجل متأخر: المهلة كانت خلصت وساعة الموبايل متأخرة. اظبط ساعة الموبايل."
       : "اتأكد الحضور ✓ — في الميعاد. ساعة الموبايل مقدّمة، اظبطها.");
   } catch (err) {
     show($("c-msg"), "err", "ماتأكدش: " + (err.code === "permission-denied" ? "مش مسموح (يمكن اليوم اتراجع أو تم اعتماده)." : err.message));
   }
-  $("confirm").disabled = false;
+  $("confirm").disabled = false; S.saving = false;
 });
+window.addEventListener("beforeunload", e => { if (S.saving) { e.preventDefault(); e.returnValue = ""; } });   // قفل الصفحة قبل ما السيرفر يرد
+// الساعات اللي المحاسب صلّحها (وكل ساعات اليوم اللي اتراجع أو تم اعتماده) بتفضل زي ما هي لما اليوم يتحفظ تاني —
+// كانت بتتحسب من الورقة من جديد فالتصحيح بيضيع واليوم «معتمد» (23-12). «تحديث الساعات من القراءة» هو اللي بيحسبها من جديد
+function keptTimes(k, page) {
+  const o = S.day?.entries?.[k];
+  if (!o || o.s !== "P" || !o.in || o.min == null || o.t_issue) return null;
+  if (o.by !== "acc" && (S.day.status === "confirmed" || (page !== undefined && o.page !== page))) return null;
+  return { ...(o.by === "acc" ? { by: "acc" } : {}), ...Object.fromEntries(TIME_KEYS.filter(f => o[f] !== undefined).map(f => [f, o[f]])) };
+}
 // ===== تحديث الساعات من القراءة (الأدمن، مواقع الساعات، يوم لسه ماتمش اعتماده) =====
 // بعد ما الصور تتقري تاني (reread_pages.py على السيرفر): الساعات المحفوظة بتتحسب من جديد من آخر قراءة،
 // والبدلاء الحاضرين اللي القراءة الجديدة لقيتهم ومش متسجلين بيتضافوا. حالة كل عامل وقرارات المشرف/الإقليمي مابتتغيرش.
@@ -1034,7 +1074,10 @@ $("print").addEventListener("click", async () => {
 $("order").addEventListener("click", async () => {
   if (!S.rosterNow.length) return show($("deadline"), "err", "كشف الموقع مش موجود لسه.");
   const site = S.site;
-  const order = await loadOrder(site);
+  let order;
+  try { const s = await getDoc(doc(db, "sheet_order", site)); order = s.exists() ? withPlanSecs(s.data(), S.secPlan) : null; }
+  catch (e) { return show($("m-msg"), "err", "ترتيب الكشف المحفوظ ماتقراش — اتأكد من النت وجرّب تاني. (مافتحناهوش عشان الحفظ مايمسحش الأقسام)"); }
+  if (site !== S.site) return;
   await openOrderEditor({
     site, roster: S.rosterNow, subs: restSubs(), pool: S.pool || [], order, plan: planNow(), canEdit: true, canAdmin: S.admin, lastChange: orderNote(order),
     onSave: async o => {
@@ -1211,8 +1254,9 @@ async function repAllowed(key, p) {
 }
 async function pickRep(code, who) {
   const p = S.pool.find(x => (x.nid || x.code) === who); if (!p) return;
-  if (!await repAllowed(code, p)) return;
-  S.rep[code] = { nid: p.nid || "", name: p.name, code: p.code || "" };
+  const tok = S.openTok;
+  if (!await repAllowed(code, p) || tok !== S.openTok) return;
+  S.mine.add(code); S.rep[code] = { nid: p.nid || "", name: p.name, code: p.code || "" };
   render();
 }
 $("workers").addEventListener("input", e => {
@@ -1225,7 +1269,7 @@ $("workers").addEventListener("input", e => {
 });
 $("workers").addEventListener("click", e => {
   const pick = e.target.closest("[data-pick]"); if (pick) return pickRep(pick.dataset.pick, pick.dataset.who);
-  const clr = e.target.closest("[data-repclear]"); if (clr) { delete S.rep[clr.dataset.repclear]; return render(); }
+  const clr = e.target.closest("[data-repclear]"); if (clr) { S.mine.add(clr.dataset.repclear); delete S.rep[clr.dataset.repclear]; return render(); }
   const nr = e.target.closest("[data-newrep]"); if (nr) return openId("replacement", nr.dataset.newrep);
 });
 function xHitsHtml(q, key) {
@@ -1736,7 +1780,7 @@ $("idm-ok").addEventListener("click", async () => {
         const w = near[0];
         if (ID.purpose === "replacement" && ID.target && near.length === 1 && !S.rosterNow.some(x => x.nid === w.nid)
           && await ask(`البطاقة اتقرت برقم ${d.nid}\nوفيه «${w.name}» برقم ${w.nid} — فرق ${w.diff === 1 ? "رقم واحد" : "رقمين"} بس.\n\nغالباً القراية غلطت. نسجّل الموجود (${w.nid}) بديل؟`)) {
-          S.rep[ID.target] = { nid: w.nid, name: w.name, code: w.code || "" };
+          S.mine.add(ID.target); S.rep[ID.target] = { nid: w.nid, name: w.name, code: w.code || "" };
           $("idm").classList.add("hidden"); show($("m-msg"), "ok", `${w.name} اتسجل بديل (برقمه المتسجل ${w.nid}).`);
           $("idm-ok").disabled = false; render(); return;
         }
@@ -1774,7 +1818,7 @@ $("idm-ok").addEventListener("click", async () => {
     if (ID.purpose === "replacement" && ID.target && inPool) {   // موجود في البدلاء أصلاً: نفس قاعدة الاختيار من القايمة
       if (!await repAllowed(ID.target, inPool)) { $("idm-ok").disabled = false; return; }
     }
-    if (ID.purpose === "replacement" && ID.target) S.rep[ID.target] = { nid: d.nid, name: d.name, code: inPool?.code || "" };
+    if (ID.purpose === "replacement" && ID.target) S.mine.add(ID.target), S.rep[ID.target] = { nid: d.nid, name: d.name, code: inPool?.code || "" };
     $("idm").classList.add("hidden");
     show($("m-msg"), "ok", (ID.purpose !== "roster" ? `${d.name} اتسجل بديل.`
       : toRoster ? `${d.name} اتضاف للكشف (أساسي) بكود مؤقت.` : `${d.name} اتضاف لقايمة البدلاء (${typ}) بكود مؤقت.`)
