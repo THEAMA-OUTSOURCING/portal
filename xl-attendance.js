@@ -9,7 +9,8 @@ const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.get
 const dmy = d => "\u2066" + pad(d.getDate()) + "-" + pad(d.getMonth() + 1) + "-" + d.getFullYear() + "\u2069";   // و6: للعرض بس (20-11-2026)
 const clean = v => String(v ?? "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
 const arNorm = s => clean(s).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
-const nidOf = v => { const s = clean(v).replace(/\.0$/, "").replace(/\D/g, ""); return s.length === 14 ? s : ""; };
+const enD = v => String(v ?? "").replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x6F0);
+const nidOf = v => { const s = clean(enD(v)).replace(/\.0$/, "").replace(/\D/g, ""); return s.length === 14 ? s : ""; };
 // SheetJS بيرجّع التاريخ بفرق ثواني/توقيت؛ نقرّبه لأقرب يوم
 const asDate = v => {
   if (!(v instanceof Date) || isNaN(v)) return null;
@@ -81,7 +82,7 @@ const SHARQIA_CODES = {
   "م": { s: "L", c: "م" }, "ط": { s: "L", c: "ط" }, "غ": { s: "A", c: "" },
 };
 function mark(v, company) {
-  const s = clean(v);
+  const s = clean(enD(v));   // ١ و ٨ و ٧س زي 1 و 8 و 7س
   if (!s || s === "#N/A" || s === "*" ) return null;                 // فاضي / جمعة الشرقية / لسه مااتسجلش
   if (company === "sharqia") {
     if (SHARQIA_CODES[s]) return { ...SHARQIA_CODES[s] };
@@ -100,12 +101,45 @@ function mark(v, company) {
   return { bad: s };
 }
 
+// ===== اللي في الشيت ومش هيترفع خالص (23-12) =====
+// كل عامل أو يوم متساب بيتكتب في out.lost ويظهر بالأحمر في المراجعة. قبل كده كان بيقع من غير أي رسالة، والعامل بيتحسب غايب.
+// العامل اللي ليه صفين في نفس اليوم: الحضور بيكسب، وبعده الإجازة/المرضي، وبعده الغياب (قبل كده آخر صف كان بيمسح اللي قبله)
+const RANK = { P: 3, L: 2, A: 1 };
+function putter(out) {
+  const seen = new Set(), conf = new Map();
+  return {
+    put(site, d, key, e) {
+      seen.add(key);
+      const k = site + "__" + ymd(d), day = out.days[k] = out.days[k] || { site, date: ymd(d), entries: {} }, old = day.entries[key];
+      if (old && (old.s !== e.s || old.c !== e.c)) {
+        const ck = key + "|" + site; if (!conf.has(ck)) conf.set(ck, { name: e.name, site, days: new Set() }); conf.get(ck).days.add(dmy(d));
+        if (RANK[old.s] > RANK[e.s]) return;
+      }
+      day.entries[key] = e;
+    },
+    done() {
+      out.workers = seen.size;
+      conf.forEach(c => out.issues.push(`${c.name} ليه صفين في ${c.site} بحالتين مختلفتين (${[...c.days].join("، ")}) — اتاخد الحضور، ولو مفيش حضور اتاخدت الإجازة قبل الغياب`));
+    },
+  };
+}
+const hasMarks = (r, dates, company) => dates.some((d, i) => d && mark(r[i], company));
+// عمود يوم تاريخه مكتوب نص أو فاضي أو سنة غلط: اليوم كله مش هيترفع
+function lostDays(out, dRow, dates, isDay, rows, company) {
+  const at = dates.map((d, i) => d ? i : -1).filter(i => i >= 0); if (!at.length) return;
+  for (let i = 0; i < Math.max(dRow.length, dates.length); i++) {
+    if (dates[i] || !isDay(i, at[0], at[at.length - 1])) continue;
+    const n = rows.filter(r => r && mark(r[i], company)).length; if (!n) continue;
+    const v = dRow[i], t = v instanceof Date ? dmy(asDate(v)) : clean(v);
+    out.lost.push(t ? `يوم «${t}»: التاريخ فوق العمود مكتوب نص أو غلط، فاليوم كله مش هيترفع (${n} خانة). اكتبه تاريخ وارفع الشيت تاني` : `عمود من غير تاريخ بين الأيام فيه ${n} خانة مش هتترفع`);
+  }
+}
 function rowsOf(ws, XLSX) { return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }); }
 const findHeader = (rows, test, max = 12) => rows.slice(0, max).findIndex(r => (r || []).some(v => test(clean(v))));
 
 // ===== شيبسي: شيت Payroll، صف عناوين فيه "رقم البطاقة" و"الفرع"، وصف التواريخ فوقه =====
 export function parseChipsy(wb, XLSX) {
-  const out = { company: "chipsy", days: {}, issues: [], workers: 0, ignored: 0 };
+  const out = { company: "chipsy", days: {}, issues: [], lost: [], workers: 0, ignored: 0 }, P = putter(out);
   const name = wb.SheetNames.find(n => /payroll/i.test(n)) || wb.SheetNames[0];
   const rows = rowsOf(wb.Sheets[name], XLSX);
   const hi = findHeader(rows, v => v.includes("رقم البطاقة"));
@@ -117,12 +151,15 @@ export function parseChipsy(wb, XLSX) {
   const dRow = rows.slice(0, hi).reverse().find(r => (r || []).filter(v => v instanceof Date).length >= 5) || [];
   // أعمدة الأيام بس: اللي عنوانها اسم يوم (تاريخ التعيين وغيره بيتساب)
   const dates = dRow.map((v, i) => WEEKDAY.test(clean(H[i]).replace(/\s/g, "")) ? asDate(v) : null);
-  for (const r of rows.slice(hi + 1)) {
-    const nid = nidOf(r[iN]); if (!nid || !clean(r[iName])) continue;
+  const body = rows.slice(hi + 1);
+  lostDays(out, dRow, dates, i => WEEKDAY.test(clean(H[i]).replace(/\s/g, "")), body.filter(r => r && /[\d٠-٩]/.test(clean(r[iN]))), "chipsy");
+  for (const r of body) {
+    if (!r || !clean(r[iName])) continue;
+    // الرقم مش 14 رقم: السطر بيكمّل برقمه زي ما هو، وصفحة الرفع بتدوّر عليه بالاسم في السجل (زي الإمداد) — ولو مالقتهوش بيظهر في «مش هيترفع حضورهم»
+    const nid = nidOf(r[iN]), rawId = clean(enD(r[iN])).replace(/\.0$/, ""), key = nid || rawId || "من غير رقم — " + clean(r[iName]);
     const br = arNorm(r[iBr]).replace(/^ال(?=قطامي)/, "");
     const site = SITES.chipsy.find(s => arNorm(s) === br);
-    if (!site) { out.issues.push(`فرع مش معروف "${clean(r[iBr])}" — ${clean(r[iName])}`); continue; }
-    out.workers++;
+    if (!site) { if (nid || (/\d{6}/.test(rawId) && hasMarks(r, dates, "chipsy"))) out.lost.push(`${clean(r[iName])}: الفرع «${clean(r[iBr])}» مش معروف، فحضوره كله مش هيترفع`); continue; }   // من غير رقم ولا فرع = سطر إجمالي
     const job = clean(r[iJob]), sub = clean(r[iSub]);
     // سطر المخطط: قطامية مساعد البيع متقسم تجزئة/جملة، والباقي بالوظيفة
     const pj = chipsyPj(site, job, sub);
@@ -130,11 +167,10 @@ export function parseChipsy(wb, XLSX) {
       if (!d) return;
       const m = mark(r[i], "chipsy"); if (!m) return;
       if (m.bad) return out.issues.push(`رمز مش مفهوم "${m.bad}" — ${clean(r[iName])} يوم ${dmy(d)}`);
-      const k = site + "__" + ymd(d);
-      (out.days[k] = out.days[k] || { site, date: ymd(d), entries: {} }).entries[nid] =
-        { name: clean(r[iName]), nid, job, sub, pj, type: clean(r[iType]), code: clean(r[iCode]), ...m };
+      P.put(site, d, key, { name: clean(r[iName]), nid, job, sub, pj, type: clean(r[iType]), code: nid ? clean(r[iCode]) : key, ...m });
     });
   }
+  P.done();
   return out;
 }
 
@@ -143,7 +179,7 @@ export function parseChipsy(wb, XLSX) {
 const AR_MONTHS = ["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"];
 export function emdadMonths(wb) { return wb.SheetNames.filter(n => AR_MONTHS.includes(arNorm(n))); }
 export function parseEmdad(wb, XLSX, sheetName, year) {
-  const out = { company: "emdad", days: {}, issues: [], workers: 0, ignored: 0 };
+  const out = { company: "emdad", days: {}, issues: [], lost: [], workers: 0, ignored: 0 }, P = putter(out);
   const mi = AR_MONTHS.indexOf(arNorm(sheetName));
   if (mi < 0) throw new Error("اختار شيت الشهر");
   if (!year) {
@@ -154,32 +190,30 @@ export function parseEmdad(wb, XLSX, sheetName, year) {
   const hi = findHeader(rows, v => v === "GPID");
   if (hi < 0) throw new Error("مش لاقي صف GPID في شيت " + sheetName);
   const H = rows[hi];
-  const days = H.map(v => (typeof v === "number" && v >= 1 && v <= 31) ? v : null);
+  const days = H.map(v => { const n = typeof v === "number" ? v : /^\d{1,2}$/.test(clean(enD(v))) ? Number(clean(enD(v))) : 0; return n >= 1 && n <= 31 ? n : null; });   // رقم اليوم ممكن يبقى مكتوب نص
   for (const r of rows.slice(hi + 1)) {
     if (!r || r[0] == null || !clean(r[1])) continue;
     const job = clean(r[2]), loc = clean(r[3]).toUpperCase();
     const site = siteByCode("emdad", loc);
     if (!/theama/i.test(job) || !site) { out.ignored++; continue; }  // شركات تانية أو فرع مش تبعنا
-    const gp = clean(r[0]).replace(/\.0$/, ""), nid = nidOf(gp);
-    out.workers++;
+    const gp = clean(enD(r[0])).replace(/\.0$/, ""), nid = nidOf(gp);
     days.forEach((dn, i) => {
       if (!dn) return;
       const d = new Date(year, mi, dn); if (d.getMonth() !== mi) return;
       const m = mark(r[i], "emdad"); if (!m) return;
       if (m.bad) return out.issues.push(`رمز مش مفهوم "${m.bad}" — ${clean(r[1])} يوم ${dmy(d)}`);
-      const k = site + "__" + ymd(d);
       // في الإمداد الرقم غير 1 = ساعات شغل فعلية في يوم الراحة (منسقين) → إضافي
       if (m.s === "P" && m.c) m.x = 1;
-      (out.days[k] = out.days[k] || { site, date: ymd(d), entries: {} }).entries[nid || gp] =
-        { name: clean(r[1]), nid, job: job.replace(/\s*theama\s*/i, "").trim() || job, pj: EMDAD_JOB(job), code: gp, ...m };
+      P.put(site, d, nid || gp, { name: clean(r[1]), nid, job: job.replace(/\s*theama\s*/i, "").trim() || job, pj: EMDAD_JOB(job), code: gp, ...m });
     });
   }
+  P.done();
   return out;
 }
 
 // ===== الشرقية: الرقم الوظيفي (ثابت)، الموقع عمود، ش حاضر، غ غايب، * جمعة، ن نص يوم =====
 export function parseSharqia(wb, XLSX) {
-  const out = { company: "sharqia", days: {}, issues: [], workers: 0, ignored: 0, hire: {} };   // hire = { كود: تاريخ التعيين } لو الشيت فيه العمود
+  const out = { company: "sharqia", days: {}, issues: [], lost: [], workers: 0, ignored: 0, hire: {} }, P = putter(out);   // hire = { كود: تاريخ التعيين } لو الشيت فيه العمود
   const site = SITES.sharqia[0];
   const rows = rowsOf(wb.Sheets[wb.SheetNames[0]], XLSX);
   const hi = findHeader(rows, v => v === "القطاع");
@@ -195,21 +229,26 @@ export function parseSharqia(wb, XLSX) {
   const raw = dRow.map((v, i) => i >= firstDay ? asDate(v) : null);
   const ts = raw.filter(Boolean).map(d => d.getTime()).sort((a, b) => a - b), mid = ts[Math.floor(ts.length / 2)];
   const dates = raw.map(d => d && Math.abs(d.getTime() - mid) <= 40 * 864e5 ? d : null);
-  for (const r of rows.slice(hi + 1)) {
-    const code = clean(r?.[iCode]).replace(/\.0$/, "");
-    if (!/^\d+$/.test(code) || !clean(r[iName])) continue;
-    out.workers++;
+  const body = rows.slice(hi + 1).filter(r => r && r !== dRow);
+  // يوم تاريخه نص أو سنته غلط: بين أول وآخر يوم، أو مكتوب فيه شكل تاريخ
+  lostDays(out, dRow, dates, (i, a, b) => i >= firstDay && ((i > a && i < b) || /^\d{1,4}\s*[\/.-]\s*\d{1,2}/.test(clean(enD(typeof dRow[i] === "string" ? dRow[i] : "")))), body.filter(r => /[\d٠-٩]/.test(clean(r[iCode]))), "sharqia");
+  for (const r of body) {
+    const code = clean(enD(r[iCode])).replace(/\.0$/, "");
+    if (!clean(r[iName])) continue;
+    if (!/^\d+$/.test(code)) {   // سطر الإجمالي مالوش كود واسمه كلمة أو اتنين
+      if ((/\d/.test(code) || clean(r[iName]).split(" ").length >= 3) && hasMarks(r, dates, "sharqia")) out.lost.push(`${clean(r[iName])}: كود الشرقية ${code ? `«${code}» مش رقم` : "فاضي"}، فحضوره كله مش هيترفع`);
+      continue;
+    }
     const hd = iHire >= 0 ? asDate(r[iHire]) : null;
     if (hd) out.hire[code] = ymd(hd);
     dates.forEach((d, i) => {
       if (!d) return;
       const m = mark(r[i], "sharqia"); if (!m) return;
       if (m.bad) return out.issues.push(`رمز مش مفهوم "${m.bad}" — ${clean(r[iName])} يوم ${dmy(d)}`);
-      const k = site + "__" + ymd(d);
-      (out.days[k] = out.days[k] || { site, date: ymd(d), entries: {} }).entries[code] =
-        { name: clean(r[iName]), nid: "", job: clean(r[iJob]), loc: clean(r[iLoc]), sector: clean(r[iSec]), code, ...m };
+      P.put(site, d, code, { name: clean(r[iName]), nid: "", job: clean(r[iJob]), loc: clean(r[iLoc]), sector: clean(r[iSec]), code, ...m });
     });
   }
+  P.done();
   return out;
 }
 

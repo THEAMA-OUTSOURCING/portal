@@ -1,6 +1,6 @@
 // page-upload.js — سكريبت صفحة upload.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, cnt, db, auth, actorEmail, fetchPlanBase, planBySite, alignPlan, nearWorkers, sameName, ask, wireStaffLogin, esc, serverNow, serverClock, doc, getDoc, getDocs, addDoc, collection, query, where, writeBatch, serverTimestamp, updateDoc, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
-import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan, SITES, jobOn, pjFromRecord, sameJob } from './xl-attendance.js?v=20261210a';
+import { detect, parseChipsy, parseEmdad, parseSharqia, emdadMonths, counts, COMPANY_LABEL, CHIPSY_PLAN, countsForPlan, chipsySections, trimOverPlan, SITES, jobOn, pjFromRecord, sameJob } from './xl-attendance.js?v=20261223a';
 import * as FORCE from './force.js?v=20261210a';   // طلبات القوة (الخطوة 6)
 
 const $ = id => document.getElementById(id);
@@ -68,7 +68,7 @@ async function run() {
     }
     const dates = Object.values(S.res.days).map(d => d.date).sort();
     const futTxt = S.future.length ? ` — اتشال ${cnt(S.future.length, "يوم")} بعد النهارده (${dTxt(S.future[0])}${S.future.length > 1 ? " لـ " + dTxt(S.future[S.future.length - 1]) : ""}) ومش هيترفعوا` : "";
-    if (!dates.length) { $("preview").classList.add("hidden"); return show($("f-msg"), "warn", "مفيش أيام فيها حضور في الملف ده." + futTxt); }
+    if (!dates.length) { $("preview").classList.add("hidden"); return show($("f-msg"), "warn", "مفيش أيام فيها حضور في الملف ده." + futTxt + (S.res.lost?.length ? " " + S.res.lost.slice(0, 5).join(" — ") : "")); }
     $("p-from").value = dates[0]; $("p-to").value = dates[dates.length - 1];
     show($("f-msg"), "ok", `${COMPANY_LABEL[S.type]} — ${cnt(S.res.workers, "عامل")}` + (S.res.ignored ? ` (اتساب ${cnt(S.res.ignored, "سطر")} مش تبعنا: شركات تانية أو فرع MN)` : "") + futTxt);
     renderPreview();
@@ -242,7 +242,7 @@ async function fixNids() {
         continue;
       }
       delete d.entries[k];
-      if (d.entries[w.nid]) continue;   // نفس العامل متسجل بالرقم الصح في نفس اليوم
+      const twin = d.entries[w.nid]; if (twin && !(e.s === "P" && twin.s !== "P")) continue;   // نفس العامل متسجل بالرقم الصح في نفس اليوم (الحضور بيكسب)
       d.entries[w.nid] = { ...e, nid: w.nid, code: w.code || w.nid, nid_from: n || raw };
     }
   }
@@ -296,7 +296,9 @@ function renderPreview() {
   const bn = S.banned || [], nwAll = Object.values(S.newbies || {}).filter(x => x.present);
   const nw = nwAll.filter(x => !x.sharqia), nsh = nwAll.filter(x => x.sharqia), sho = S.shOld || [];
   const a0 = $("p-from").value, b0 = $("p-to").value, jd = Object.values(S.jobDiff || {}).filter(f => f.last >= a0 && f.first <= b0).sort((x, y) => x.site.localeCompare(y.site) || x.name.localeCompare(y.name));
-  $("p-issues").innerHTML = (bn.length ? `<div class="msg show err" style="display:block;margin-top:8px;">${bn.length === 1 ? "عامل واحد في البلاك ليست — حضوره مش هيترفع ومش هيروح لـ HR. بلّغ العميل يوقفه." : `${cnt(bn.length, "عامل")} في البلاك ليست — حضورهم مش هيترفع ومش هيروحوا لـ HR. بلّغ العميل يوقفهم.`}</div>
+  const lost = S.res.lost || [];
+  $("p-issues").innerHTML = (lost.length ? `<div class="msg show err" style="display:block;margin-top:8px;">حاجات في الشيت مش هتترفع (${lost.length}) — صلّحها وارفعه تاني قبل ما تحفظ:<ul style="margin:4px 18px 0 0;padding:0;">${lost.slice(0, 100).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "")
+    + (bn.length ? `<div class="msg show err" style="display:block;margin-top:8px;">${bn.length === 1 ? "عامل واحد في البلاك ليست — حضوره مش هيترفع ومش هيروح لـ HR. بلّغ العميل يوقفه." : `${cnt(bn.length, "عامل")} في البلاك ليست — حضورهم مش هيترفع ومش هيروحوا لـ HR. بلّغ العميل يوقفهم.`}</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم في الشيت</th><th>الرقم القومي</th><th>كوده</th><th>السبب</th><th>أيام حضور</th></tr></thead><tbody>${bn.map(f =>
          `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td dir="ltr">${esc(f.nid)}</td><td>${esc(f.old)}</td><td>${esc(f.reason)}</td><td class="num">${f.present}</td></tr>`).join("")}</tbody></table>` : "")
     + (nw.length ? `<div class="msg show warn" style="display:block;margin-top:8px;">${cnt(nw.length, "عامل")} مش في السجل — مع الحفظ ${nw.length === 1 ? "هيروح" : "هيروحوا"} لـ HR في «اعتماد الحالات» يراجعوا الاسم والرقم القومي ويكمّلوا التليفون. اللي ليه كود قديم بيرجع بيه، والجديد بياخد كود جديد.</div>
@@ -316,7 +318,7 @@ function renderPreview() {
     + (jd.length ? `<div class="msg show info" style="display:block;margin-top:8px;">${cnt(jd.length, "عامل")} وظيفته في شيت العميل غير السجل — ${jd.length === 1 ? "اتسجل" : "اتسجلوا"} بوظيفة السجل (المخطط والبصمة والتقارير بيمشوا عليها). لو السجل هو الغلطان، اعمل طلب تغيير وظيفة، وبعد اعتماده دوس «طابق» تحت.</div>
        <table style="margin-top:6px"><thead><tr><th>الموقع</th><th>الاسم</th><th>الكود</th><th>في الشيت</th><th>في السجل</th><th>الأيام</th></tr></thead><tbody>${jd.map(f =>
          `<tr><td>${esc(f.site)}</td><td>${esc(f.name)}</td><td>${esc(f.code)}</td><td>${esc(f.sheet)}</td><td>${esc(f.rec)}</td><td>${esc(dTxt(f.first))}${f.last !== f.first ? " → " + esc(dTxt(f.last)) : ""} (${f.n})</td></tr>`).join("")}</tbody></table>` : "")
-    + (iss.length ? `<details open><summary>${iss.length} ملاحظة — الخانات دي مش هتترفع</summary><ul>${iss.slice(0, 300).map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : "");
+    + (iss.length ? `<details open><summary>${iss.length} ملاحظة على الشيت — راجعها قبل الحفظ (الرمز اللي مش مفهوم خانته مش هتترفع)</summary><ul>${iss.slice(0, 300).map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : "");
   $("save").disabled = !rows.length;
   $("preview").classList.remove("hidden");
   renderOver();

@@ -1,5 +1,5 @@
 // page-hr.js — سكريبت صفحة hr.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, enDigits, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
+import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, enDigits, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, runTransaction, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
 import { absStart } from './absence.js?v=20261222a';   // تاب «الغياب» (تقرير الغياب — 6-12)
@@ -100,6 +100,23 @@ function recNote(e) {
   return "";
 }
 let LOADED_ST = "pending";
+// ===== حد تاني غيّر الحالة وانت فاتحها (23-12) =====
+// كل قرار بيتأكد إن الحالة على السيرفر لسه زي ما ظهرت في الكارت. قبل كده القرار كان بيتكتب فوق قرار الـ HR التاني (المرفوض يبقى معتمد).
+const verOf = e => JSON.stringify([...["status", "type", "from", "to", "entry_date", "approved_days"].map(k => String(e[k] ?? "")), !!e.changed,
+  Object.entries(e.changed_data || {}).sort(([a], [b]) => a < b ? -1 : 1), msOf(e.decided_at), msOf(e.hr_ok_at)]);
+const sameCase = (a, b) => verOf(a) === verOf(b);
+const goneTxt = (e, now) => !now ? `${e.name || "الحالة"}: مابقتش موجودة — القرار ماتحفظش.`
+  : `${e.name || "الحالة"}: حد تاني غيّرها وانت فاتحها (دلوقتي «${ST[now.status] || now.status}»${now.status !== "pending" && (now.decided_email || now.hr_ok_email) ? " — " + (now.decided_email || now.hr_ok_email) : ""}). قرارك ماتحفظش — راجع الكارت بعد ما اتحدّث وقرر تاني.`;
+// نسخة جديدة لحالة واحدة من المعتمد / المرفوض اللي متحمّل (بدل ما نقرا القايمة كلها تاني مع كل قرار)
+async function refreshOne(id) {
+  if (LOADED_ST === "pending" || LOADED_ST === "client_wait") return;
+  const at = LOADED_ST;
+  try {
+    const sn = await getDoc(doc(db, "hr_events", id)); if (at !== LOADED_ST) return;
+    if (sn.exists() && (!at || sn.data().status === at)) DECIDED.set(id, { id, ...sn.data() }); else DECIDED.delete(id);
+  } catch (e) { if (at === LOADED_ST) DECIDED.delete(id); }
+  rebuild();
+}
 function rebuild() {
   const m = new Map(DECIDED); LIVE_E.forEach((v, k) => m.set(k, v));
   LIVE_C.forEach((v, k) => m.set(k, v)); LIVE_W.forEach((v, k) => m.set(k, v)); LIVE_P.forEach((v, k) => m.set(k, v));
@@ -135,9 +152,11 @@ const pad2 = n => String(n).padStart(2, "0");
 const ymd = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
 function toISO(v) {
   if (v instanceof Date && !isNaN(v)) { const u = new Date(Math.round((v.getTime() - v.getTimezoneOffset() * 60000) / 864e5) * 864e5); return u.getUTCFullYear() + "-" + pad2(u.getUTCMonth() + 1) + "-" + pad2(u.getUTCDate()); }
-  const t = enDigits(v).trim(); let m;   // ١٧/١٢/٢٠٢٦ بالأرقام العربي كمان
-  if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return m[1] + "-" + pad2(m[2]) + "-" + pad2(m[3]);
-  if ((m = t.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))) return m[3] + "-" + pad2(m[2]) + "-" + pad2(m[1]);   // يوم/شهر/سنة
+  // ١٧/١٢/٢٠٢٦ بالأرقام العربي، وبمسافات أو نقط (15.12.2026)، ومن غير علامات الاتجاه المخفية. تاريخ مش موجود (12/15/2026 أو 31/09) = مش مفهوم
+  const t = enDigits(v).replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069\s]/g, ""); let m;
+  const real = (y, mo, d) => { const x = new Date(Date.UTC(+y, +mo - 1, +d)); return x.getUTCFullYear() === +y && x.getUTCMonth() === +mo - 1 && x.getUTCDate() === +d ? y + "-" + pad2(+mo) + "-" + pad2(+d) : ""; };
+  if ((m = t.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/))) return real(m[1], m[2], m[3]);
+  if ((m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/))) return real(m[3], m[2], m[1]);   // يوم/شهر/سنة
   return "";
 }
 // اسم الموقع في الإكسيل ← فرع من البوابة (بعد توحيد الحروف والمسافات)
@@ -217,27 +236,28 @@ async function clashMsg(ev, selfId, from, to) {
 const CHG_KEYS = ["company", "loc", "name", "to", "days", "reason", "sick_kind", "cause", "hospital"];
 const chgOf = ev => Object.fromEntries(Object.entries(ev.changed_data || {}).filter(([k]) => CHG_KEYS.includes(k)));
 const kindOf = t => /اصاب|إصاب/.test(t) ? ["sick", "", "injury"] : /مرض/.test(t) ? ["sick", "", "sick"] : /بدون/.test(t) ? ["leave", "unpaid"] : /سنو|عارض|اجاز|إجاز/.test(t) ? ["leave", "annual"] : [null, null];
-function workDays(f, t) { let n = 0; for (let d = new Date(f + "T00:00"); d <= new Date(t + "T00:00"); d.setDate(d.getDate() + 1)) if (d.getDay() !== 5) n++; return n; }
+// من الضهر مش من نص الليل: ليلة التوقيت الصيفي (آخر جمعة في أبريل) مالهاش 12 بالليل، وكانت بتنقّص آخر يوم
+function workDays(f, t) { let n = 0; for (let d = new Date(f + "T12:00"); d <= new Date(t + "T12:00"); d.setDate(d.getDate() + 1)) if (d.getDay() !== 5) n++; return n; }
 $("xf").onchange = async () => {
   XROWS = []; $("xsave").disabled = true;
   const f = $("xf").files[0]; if (!f) return;
   try {
     const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true });
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }).slice(1);
-    const bad = [];
+    const bad = [], oneDay = [];
     rows.forEach((r, i) => {
       if (!r.some(v => String(v).trim())) return;
       // الأرقام العربي (٢٩٩… منسوخة من واتساب مثلاً) ← إنجليزي قبل ما نشيل أي حاجة مش رقم — \D بيمسحها (شكوى الـ HR 17-12)
-      const nid = enDigits(r[2]).replace(/\D/g, ""), code = enDigits(r[3]).trim(), [type, kind, sk] = kindOf(String(r[5])), from = toISO(r[6]), to = toISO(r[7]) || from;
+      const nid = enDigits(r[2]).replace(/\D/g, ""), code = enDigits(r[3]).trim(), [type, kind, sk] = kindOf(String(r[5])), from = toISO(r[6]), toIn = String(r[7] ?? "").trim(), toD = toISO(r[7]), to = toIn ? toD : from;   // «لحد» فاضية = يوم واحد
       const cause = String(r[9] ?? "").trim(), hospital = String(r[10] ?? "").trim();
       const row = { source: "excel_hr", company: String(r[0]).trim(), loc: String(r[1]).trim(), nid, code, name: String(r[4]).trim(), type, kind, type_ar: sk === "injury" ? "إصابة عمل" : TY[type],
         from, to, days: String(workDays(from, to)), reason: String(r[8]).trim() };
       if (type === "sick") Object.assign(row, { sick_kind: sk, cause, hospital });
       // _k = الرقم القومي أو الكود زي ما هو في الشيت: رقم الحالة بيتبني منه، عشان رفع نفس الشيت تاني يلاقي حالته القديمة
       row._k = nid || code;
-      const why = (!nid && !code) ? "مفيش رقم قومي ولا كود" : (nid && nid.length !== 14) ? "الرقم القومي مش 14 رقم" : !type ? "النوع مش مفهوم" : !from ? "تاريخ «من» مش مفهوم" : to < from ? "«لحد» قبل «من»" : "";
+      const why = (!nid && !code) ? "مفيش رقم قومي ولا كود" : (nid && nid.length !== 14) ? "الرقم القومي مش 14 رقم" : !type ? "النوع مش مفهوم" : !from ? `تاريخ «من» مش مفهوم${String(r[6]).trim() ? ` (${String(r[6]).trim()})` : ""} — اكتبه زي 17/12/2026` : !to ? `تاريخ «لحد» مش مفهوم (${toIn}) — اكتبه زي 17/12/2026` : to < from ? "«لحد» قبل «من»" : "";
       if (why) return bad.push(`سطر ${i + 2}: ${why}`);
-      row._line = i + 2;
+      row._line = i + 2; if (!toIn) oneDay.push(i + 2);
       XROWS.push(row);
     });
     const keep = [], fixed = [], notFound = [];
@@ -273,36 +293,43 @@ $("xf").onchange = async () => {
       if (inFile) { bad.push(`سطر ${row._line}: ${row.name || row.nid} — أيامه داخلة في سطر ${inFile._line} في نفس الشيت`); continue; }
       keep.push(row);
     }
-    XROWS = keep; XROWS.forEach(r => delete r._line);
+    XROWS = keep;
     const info = (fixed.length ? `\n${fixed.length} سطر الموقع اتاخد من السجل بدل اللي في الشيت:\n` + fixed.slice(0, 20).join("\n") : "")
-      + (notFound.length ? `\nسطور مش لاقيها في السجل (الموقع من الشيت): ${notFound.slice(0, 30).join("، ")}` : "");
+      + (notFound.length ? `\nسطور مش لاقيها في السجل (الموقع من الشيت): ${notFound.slice(0, 30).join("، ")}` : "")
+      + (keep.some(r => oneDay.includes(r._line)) ? `\n«لحد» فاضية، فاتحسبت يوم واحد — سطر: ${keep.filter(r => oneDay.includes(r._line)).slice(0, 30).map(r => r._line).join("، ")}` : "");
     show($("xmsg"), bad.length ? "err" : "ok", `${XROWS.length} سطر سليم` + (bad.length ? ` — و${bad.length} فيهم مشكلة ومش هيترفعوا:\n` + bad.slice(0, 20).join("\n") : "") + info);
     $("xsave").disabled = !XROWS.length;
   } catch (e) { show($("xmsg"), "err", "الملف ماتقراش: " + e.message); }
 };
+// HR بفروع: القواعد بترفض السؤال عن حالة مش موجودة (زي ما بترفض حالة فرع تاني)، فالسطر الجديد كان بيوقف الملف كله. null = مش موجودة أو مش من فروعه
+async function caseSnap(id) {
+  try { return await getDoc(doc(db, "hr_events", id)); } catch (e) { if (SCOPED && e.code === "permission-denied") return null; throw e; }
+}
 $("xsave").onclick = async () => {
   if (!ALL_LOADED) return show($("xmsg"), "err", "لسه بيحمّل الحالات الموجودة — استنى ثانية وجرّب تاني.");
   const u = auth.currentUser, today = ymd(new Date()); let n = 0, same = 0, upd = 0, nDirect = 0;
   $("xsave").disabled = true;
   // السطر اللي اترفع قبل كده (نفس العامل + نفس «من» + نفس النوع) مش بيتكتب فوقه، عشان قرار الـ HR ميرجعش «مستني».
   // لو اتغيّر فيه حاجة (زي «لحد»): لو لسه مستني بيتحدّث، ولو اتاخد فيه قرار بيتعلّم «اتعدل بعد القرار — راجعه».
-  const byId = new Map(ALL.map(x => [x.id, x]));
+  // من القوايم الحية بس — نسخة «الكل / المعتمد» ممكن تكون قديمة
+  const byId = new Map([...LIVE_C, ...LIVE_W, ...LIVE_P]);
   // السطور اللي مش في اللي محمّل دلوقتي (ممكن يكون تم اعتمادها قبل كده): نتأكد منها واحدة واحدة
   try {
     const miss = [...new Set(XROWS.map(idOf))].filter(id => !byId.has(id));
-    (await Promise.all(miss.map(id => getDoc(doc(db, "hr_events", id))))).forEach(sn => { if (sn.exists()) byId.set(sn.id, { id: sn.id, ...sn.data() }); });
+    (await Promise.all(miss.map(id => caseSnap(id)))).forEach(sn => { if (sn?.exists()) byId.set(sn.id, { id: sn.id, ...sn.data() }); });
   } catch (e) { $("xsave").disabled = false; return show($("xmsg"), "err", "مش قادر أتأكد من الحالات الموجودة: " + e.message); }
   // الاسم بييجي من السجل، فمش بيتقارن (عشان رفع شيت قديم تاني مايعلّمش حالات اتاخد فيها قرار «اتعدل»)
   const FIELDS = ["company", "loc", "to", "days", "reason", "sick_kind", "cause", "hospital"];
-  try {
-    for (const r of XROWS) {
+  const fail = [];   // سطر وقع: الباقي بيكمّل، والواقع بيفضل يتجرّب تاني
+  for (const r of XROWS) {
+    try {
       const id = idOf(r);
       const ex = byId.get(id);
       if (!ex) {
         // مرضي بيبسي والإمداد / شيبسي: معتمد من HR تيما على طول ← «مستني رد العميل». غير كده «مستني HR تيما» زي الأول
         const direct = r.type === "sick" && needsClient(r);
         const st = direct ? { status: "client_wait", hr_ok_by: u.uid, hr_ok_email: actorEmail(u), hr_ok_at: serverTimestamp(), client_group: groupOf(r) } : { status: "pending" };
-        const { _k, ...data } = r;
+        const { _k, _line, ...data } = r;
         await setDoc(doc(db, "hr_events", id), { ...data, entry_date: today, ...st, by_email: actorEmail(u), uploaded_by: u.uid, created_at: serverTimestamp() });
         byId.set(id, { id, ...data, status: st.status }); n++; if (direct) nDirect++;
         continue;
@@ -311,11 +338,15 @@ $("xsave").onclick = async () => {
       if (!Object.keys(diff).length) { same++; continue; }
       await updateDoc(doc(db, "hr_events", id), ex.status === "pending" ? diff : { changed: true, changed_data: diff });
       upd++;
-    }
-    show($("xmsg"), "ok", `اترفع ${n} سطر جديد` + (nDirect ? ` — منهم ${nDirect} مرضي راحوا «مستني رد العميل» على طول، والباقي تحت «مستني HR تيما».` : ` — هتلاقيهم تحت «مستني HR تيما».`)
+    } catch (e) { fail.push({ r, why: e.code === "permission-denied" ? "مش مسموح للحساب ده (ممكن متسجلة على فرع تاني)" : e.message }); }
+  }
+  if (fail.length) {
+    XROWS = fail.map(x => x.r); $("xsave").disabled = false;
+    return show($("xmsg"), "err", `اترفع ${n} جديد و${upd} تعديل` + (same ? ` و${same} زي ما هو` : "") + `. و${fail.length} سطر ماترفعوش («احفظ» تاني بيجرّبهم هم بس):\n` + fail.slice(0, 20).map(x => `سطر ${x.r._line}: ${x.r.name || x.r.nid || x.r.code} — ${x.why}`).join("\n"));
+  }
+  show($("xmsg"), "ok", `اترفع ${n} سطر جديد` + (nDirect ? ` — منهم ${nDirect} مرضي راحوا «مستني رد العميل» على طول، والباقي تحت «مستني HR تيما».` : ` — هتلاقيهم تحت «مستني HR تيما».`)
       + (upd ? ` و${upd} سطر اتغيّر عن المترفع قبل كده (اللي اتاخد فيه قرار متعلّم «راجعه»).` : "")
-      + (same ? ` و${same} سطر زي ما هو.` : "")); $("xf").value = ""; XROWS = [];
-  } catch (e) { show($("xmsg"), "err", `اترفع ${n} جديد و${upd} تعديل، ووقف عند خطأ: ` + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message)); }
+    + (same ? ` و${same} سطر زي ما هو.` : "")); $("xf").value = ""; XROWS = [];
 };
 
 // ===== إجازات قديمة كانت «مستني رد العميل» قبل ما الإجازة تبطّل تستنى العميل: اعتماد مرة واحدة =====
@@ -323,6 +354,7 @@ $("old-lv-ok").onclick = async () => {
   const list = [...LIVE_W.values()].filter(e => e.type !== "sick");
   if (!list.length) return;
   if (!(await ask(`هتعتمد ${list.length} إجازة كانت مستنية العميل. متأكد؟`, { ok: "اعتمد" }))) return;
+  if (list.some(e => !LIVE_W.has(e.id) || !sameCase(LIVE_W.get(e.id), e))) return show($("cl-msg"), "err", "في إجازة منهم اتغيّرت وانت بتأكد — دوس تاني.");
   const u = auth.currentUser; let n = 0; $("old-lv-ok").disabled = true;
   try {
     for (let i = 0; i < list.length; i += 400) {
@@ -521,6 +553,9 @@ async function commitChunks(items, isSplit, write, prog) {
 $("sk-save").onclick = async () => {
   const { t, sum } = skCheck(); if (t !== sum) return;
   $("sk-save").disabled = true;
+  // حالة اتغيّرت من ساعة ما الشيت اترفع (رجعت لتيما، أو رد اتسجل عليها من حساب تاني): مفيش حاجة بتتحفظ
+  const moved = SKROWS.filter(x => !LIVE_W.has(x.ev.id) || !sameCase(LIVE_W.get(x.ev.id), x.ev));
+  if (moved.length) { SKROWS = []; $("sk-file").value = ""; return show($("sk-msg"), "err", `${moved.length} حالة اتغيّرت من ساعة ما رفعت الشيت، فمفيش حاجة اتحفظت — نزّل شيت الرد تاني أو شيلهم منه وارفعه:\n` + moved.slice(0, 20).map(x => x.ev.name || x.ev.id).join("\n")); }
   const u = auth.currentUser, today = ymd(new Date()), prog = { n: 0 };
   const isSplit = x => x.cut < (x.ev.to || x.ev.from), nRest = SKROWS.filter(isSplit).length;
   try {
@@ -581,6 +616,8 @@ $("sk-fix-go").onclick = async () => {
   $("sk-fix-go").disabled = true;
   const u = auth.currentUser, today = ymd(new Date()), prog = { n: 0 };
   try {
+    const now = await Promise.all(FIX.map(x => getDoc(doc(db, "hr_events", x.e.id)))), moved = FIX.filter((x, i) => !now[i].exists() || !sameCase({ id: x.e.id, ...now[i].data() }, x.e));
+    if (moved.length) return show($("sk-fix-msg"), "err", `${moved.length} حالة اتغيّرت من ساعة البحث — دوس «ابحث» تاني. مفيش حاجة اتصلّحت.`);
     await commitChunks(FIX, () => true, (b, x) => {
       const e = x.e;
       b.update(doc(db, "hr_events", e.id), { to: x.cut, days: String(x.days), approved_days: x.ok, original: origOf(e),
@@ -638,10 +675,10 @@ $("lk-file").onchange = async () => {
       if (!kind) return bad.push(`سطر ${i + 2}: نوع الإجازة لازم ج أو خ`);
       ids.push({ id, kind, line: i + 2 });
     });
-    const snaps = await Promise.all(ids.map(x => getDoc(doc(db, "hr_events", x.id))));
+    const snaps = await Promise.all(ids.map(x => caseSnap(x.id)));
     snaps.forEach((sn, i) => {
-      const x = ids[i], e = sn.exists() ? sn.data() : null;
-      if (!e || e.type !== "leave") return bad.push(`سطر ${x.line}: الإجازة دي مش موجودة`);
+      const x = ids[i], e = sn?.exists() ? sn.data() : null;
+      if (!e || e.type !== "leave") return bad.push(`سطر ${x.line}: الإجازة دي مش موجودة${SCOPED ? " أو مش من فروعك" : ""}`);
       if ((e.kind === "unpaid" ? "unpaid" : "annual") !== x.kind) LKROWS.push({ id: x.id, kind: x.kind, name: e.name });
     });
     const toU = LKROWS.filter(x => x.kind === "unpaid").length;
@@ -723,7 +760,8 @@ onAuthStateChanged(auth, async user => {
   if (want && [...document.querySelectorAll(".tab")].some(t => t.dataset.key === want)) last = want;
   showTab(last);
   const onErr = err => show($("msg"), "err", "مش قادر أقرا الحالات: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : err.message));
-  const fill = (map, snap) => { map.clear(); snap.forEach(d => map.set(d.id, { id: d.id, ...d.data() })); };
+  // الحالة اللي خرجت من القايمة الحية (حد قرر فيها) ومتحمّلة في «الكل»: نسختها القديمة كانت بترجع تظهر «مستنية» بزرايرها
+  const fill = (map, snap) => { const old = [...map.keys()]; map.clear(); snap.forEach(d => map.set(d.id, { id: d.id, ...d.data() })); old.forEach(k => { if (!map.has(k) && DECIDED.has(k)) { DECIDED.delete(k); refreshOne(k); } }); };
   onSnapshot(evQ(where("status", "==", "pending")), snap => { fill(LIVE_P, snap); ALL_LOADED = true; rebuild(); }, onErr);
   onSnapshot(evQ(where("changed", "==", true)), snap => { fill(LIVE_C, snap); rebuild(); }, onErr);
   // اللي السيرفر رفض ينفّذه بيظهر مع المستني. لو القراية دي فشلت باقي الصفحة شغالة عادي
@@ -820,9 +858,25 @@ function readSick(id, ev, root = document) {
   return { v: { sick_kind: sk, type_ar: sk === "injury" ? "إصابة عمل" : TY.sick, cause, hospital } };
 }
 const errTxt = er => er.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : er.message;
-async function save(id, upd, okMsg) {
-  try { await updateDoc(doc(db, "hr_events", id), upd); EDIT = null; CEDIT = null; if (LOADED_ST !== "pending" && LOADED_ST !== "client_wait") await loadDecided(); else render(); show($("msg"), "ok", okMsg || "اتحفظ."); }
-  catch (er) { show($("msg"), "err", "ماتحفظش: " + errTxt(er)); }
+// ev = الحالة زي ما كانت في الكارت وقت الدوسة. لو على السيرفر بقت حاجة تانية: القرار مايتحفظش
+const SAVING = new Set();
+async function save(ev, upd, okMsg) {
+  const id = ev.id; if (SAVING.has(id)) return;
+  SAVING.add(id); show($("msg"), "info", "بيحفظ…");
+  try {
+    let gone = null;
+    await runTransaction(db, async tx => {
+      const ref = doc(db, "hr_events", id), sn = await tx.get(ref), now = sn.exists() ? { id, ...sn.data() } : null;
+      gone = !now || !sameCase(now, ev) ? { now } : null;
+      if (!gone) tx.update(ref, upd);
+    });
+    EDIT = null; CEDIT = null;
+    if (gone) { if (!gone.now) DECIDED.delete(id); await refreshOne(id); rebuild(); return show($("msg"), "err", goneTxt(ev, gone.now)); }
+    // الكارت القديم يختفي على طول (الـ listener بيجيب النسخة الجديدة لو لسه مستنية حاجة)
+    [LIVE_P, LIVE_C, LIVE_W, LIVE_E].forEach(m => { if (m.has(id) && sameCase(m.get(id), ev)) m.delete(id); });
+    await refreshOne(id); rebuild(); show($("msg"), "ok", okMsg || "اتحفظ.");
+  } catch (er) { show($("msg"), "err", "ماتحفظش: " + (er.code === "unavailable" ? "النت مقطوع — جرّب تاني." : errTxt(er))); }
+  finally { SAVING.delete(id); }
 }
 // موافقة HR تيما: الشرقية (والاستقالات) بيتم اعتمادها على طول، والباقي بيروح «مستني رد العميل»
 // ===== إصابة العمل الممتدة =====
@@ -897,13 +951,13 @@ $("list").onclick = async e => {
       Object.assign(extra, sf.v);
     } else Object.assign(extra, { sick_kind: null, cause: null, hospital: null });
     const [upd, msg] = hrOk(ev, extra);
-    return save(id, upd, "اتعدل — " + msg);
+    return save(ev, upd, "اتعدل — " + msg);
   }
   if (ds.csave) {
     const id = ds.csave, box = e.target.closest(".ft"), ev = ALL.find(x => x.id === id);
     const f = box.querySelector("[data-cf]").value, t = box.querySelector("[data-cto]").value, note = box.querySelector("[data-cnote]").value.trim();
     if (!f || !t || t < f) return show($("msg"), "err", "التواريخ مش مظبوطة.");
-    return save(id, clientUpd(ev, "approved", f, t, note), "اتسجل إن العميل وافق بالمدة الجديدة.");
+    return save(ev, clientUpd(ev, "approved", f, t, note), "اتسجل إن العميل وافق بالمدة الجديدة.");
   }
   const id = ds.ap || ds.rj || ds.back || ds.cok || ds.crj || ds.sok; if (!id) return;
   const u = auth.currentUser, note = document.querySelector(`[data-note="${id}"]`)?.value.trim() || "";
@@ -912,21 +966,21 @@ $("list").onclick = async e => {
     const a = numOf(document.querySelector(`[data-sa="${id}"]`)?.value);
     if (a == null || Number.isNaN(a) || a > +ev.days) return show($("msg"), "err", `الأيام المعتمدة لازم من 0 لحد ${ev.days}.`);
     if (a < +ev.days && !(await ask(`العميل اعتمد ${cnt(a, "يوم")} بس من ${ev.days} لـ ${ev.name}؟ ${a === 0 ? "كل الأيام" : "الباقي"} هتبقى خ.`, { ok: "سجّل", danger: true }))) return;
-    return save(id, sickClientUpd(ev, a, null, note), a >= +ev.days ? "اتسجل إن العميل اعتمدها كاملة." : a === 0 ? "اتسجل إن العميل رفضها — أيامها هتبقى خ." : `اتسجل إن العميل اعتمد ${a} من ${ev.days} — الباقي خ.`);
+    return save(ev, sickClientUpd(ev, a, null, note), a >= +ev.days ? "اتسجل إن العميل اعتمدها كاملة." : a === 0 ? "اتسجل إن العميل رفضها — أيامها هتبقى خ." : `اتسجل إن العميل اعتمد ${a} من ${ev.days} — الباقي خ.`);
   }
   if (ds.back) {
     const st = ev.status === "client_wait" ? "مستنية رد العميل" : ev.status === "approved" ? "معتمدة" : ev.status === "rejected" ? "مرفوضة" : "متسجلة";
     if (!(await ask(`${ev.name} — ${tyTxt(ev)} ${ev.from ? `من ${dTxt(ev.from)} لحد ${dTxt(ev.to)}` : ""}\nالحالة دي ${st} دلوقتي.\n\nترجّعها «مستنية HR تيما»؟ ${ev.status === "approved" || ev.client ? "الاعتماد ورد العميل هيتشالوا، ولازم يتم اعتمادها من الأول." : ev.status === "client_wait" ? "موافقة HR تيما هتتشال، ولازم توافق عليها تاني." : ev.status === "rejected" ? "الرفض هيتشال." : "القرار اللي عليها هيتشال."}${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "رجّعها", danger: true }))) return;
-    return save(id, { status: "pending", decided_by: null, decided_email: null, decided_at: null, hr_ok_by: null, hr_ok_email: null, hr_ok_at: null, client: null, approved_days: null, client_limit: null }, "رجعت «مستني HR تيما».");
+    return save(ev, { status: "pending", decided_by: null, decided_email: null, decided_at: null, hr_ok_by: null, hr_ok_email: null, hr_ok_at: null, client: null, approved_days: null, client_limit: null }, "رجعت «مستني HR تيما».");
   }
-  if (ds.cok) return save(id, clientUpd(ev, "approved", ev.from, ev.to, note), "اتسجل إن العميل وافق.");
-  if (ds.crj) { if (!note) return show($("msg"), "err", `اكتب سبب رفض العميل لـ ${ev.name} في خانة الملاحظة الأول.`); if (!(await ask(`تسجل إن العميل رفض ${ev.name}؟`, { ok: "العميل رفض", danger: true }))) return; return save(id, clientUpd(ev, "rejected", "", "", note), "اتسجل إن العميل رفض."); }
+  if (ds.cok) return save(ev, clientUpd(ev, "approved", ev.from, ev.to, note), "اتسجل إن العميل وافق.");
+  if (ds.crj) { if (!note) return show($("msg"), "err", `اكتب سبب رفض العميل لـ ${ev.name} في خانة الملاحظة الأول.`); if (!(await ask(`تسجل إن العميل رفض ${ev.name}؟`, { ok: "العميل رفض", danger: true }))) return; return save(ev, clientUpd(ev, "rejected", "", "", note), "اتسجل إن العميل رفض."); }
   if (ds.rj) {
     if (!note) return show($("msg"), "err", `اكتب سبب الرفض لـ ${ev.name} في خانة الملاحظة الأول — السبب إجباري.`);
     if (!(await ask(`ترفض ${ev.name} — ${tyTxt(ev)}؟\nالسبب: ${note}${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "ارفض", danger: true }))) return;
     const upd = { status: "rejected", note, decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(), changed: false };
     if (ev.changed && ev.changed_data) Object.assign(upd, chgOf(ev));   // القرار على آخر نسخة في الشيت
-    return save(id, upd, "اترفضت.");
+    return save(ev, upd, "اترفضت.");
   }
   // من غير تاريخ (مثلاً تجديد إصابة من الشرقية مكتوبش فيه «من» و«لحد») مينفعش يتعتمد — يتعدّل الأول
   if (["sick", "leave"].includes(ev.type) && !(ev.changed && ev.changed_data) && (!ev.from || !ev.to))
@@ -947,7 +1001,7 @@ $("list").onclick = async e => {
     extra.kind = k;
   }
   const [upd, msg] = hrOk(ev, extra);
-  return save(id, upd, msg);
+  return save(ev, upd, msg);
 };
 $("zoom").onclick = () => $("zoom").classList.add("hidden");
 

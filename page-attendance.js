@@ -1994,7 +1994,7 @@ const LV_GROUPS = [
   { k: "we_no", t: "إضافة / خروج / تغيير — مرفوض", f: e => e.we && e.status === "rejected" },
 ];
 const LV_OPEN = new Set(["returned", "pending"]);   // البنود المفتوحة بتفضل مفتوحة مع كل تحديث للقايمة
-const lvWorkDays = (f, t) => { let n = 0; for (let d = new Date(f + "T00:00"); d <= new Date(t + "T00:00"); d.setDate(d.getDate() + 1)) if (d.getDay() !== 5) n++; return n; };
+const lvWorkDays = (f, t) => { let n = 0; for (let d = new Date(f + "T12:00"); d <= new Date(t + "T12:00"); d.setDate(d.getDate() + 1)) if (d.getDay() !== 5) n++; return n; };
 function lvWatch() {
   const site = $("site").value;
   if (site === LV.site && LV.unsub) return;

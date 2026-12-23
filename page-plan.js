@@ -988,21 +988,34 @@ const actor = () => { const u = auth.currentUser; return FORCE.actorOf(u, actorE
 // evs = [[ref, data, شيل؟]] — بيتكتبوا مع بعض، وبعدين الاعتماد لو اللى بعت HR (طلب الـ HR بيعتمده هو) — بيرجّع عدد اللي اتعتمد.
 // طلب الأدمن بيستنى الـ HR: مابيتمش اعتماده هنا، والـ Rules بترفض إن الأدمن يعتمد طلب هو اللى باعته.
 // الشيل من الكشف المطبوع (لو فيه) بيتكتب في نفس الدفعة مع طلبه — الـ Rules بتتأكد إن الطلب معاه
-async function sendForce(evs) {
-  const u = auth.currentUser;
-  for (let i = 0; i < evs.length; i += 200) {
-    const b = writeBatch(db);
-    evs.slice(i, i + 200).forEach(([r, d, rm]) => { b.set(r, d); if (rm) b.set(rm[0], rm[1]); });
-    await b.commit();
+// كل 10 طلبات في دفعة: القواعد بتقرا سجل العامل مع كل طلب وليها حد 20 قراية، فأكتر من 20 تعديل في ملف كانوا بيترفضوا كلهم.
+// دفعة اترفضت بتتجرّب واحد واحد، واللي يترفض مابيوقفش الباقي. بيرجّع { ok: اللي اتعتمد، fail: [{ i, err }] اللي ماتبعتش }
+const FORCE_BATCH = 10;
+async function sendForce(evs, onStep) {
+  const u = auth.currentUser, fail = []; let ok = 0;
+  const put = async list => {
+    const b = writeBatch(db); list.forEach(({ x: [r, d, rm] }) => { b.set(r, d); if (rm) b.set(rm[0], rm[1]); }); await b.commit();
+  };
+  const approve = async list => {
+    const b = writeBatch(db); list.forEach(({ x: [r] }) => b.update(r, { status: "approved", decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp() })); await b.commit(); ok += list.length;
+  };
+  const all = evs.map((x, i) => ({ x, i }));
+  for (let k = 0; k < all.length; k += FORCE_BATCH) {
+    const part = all.slice(k, k + FORCE_BATCH); let sent = [];
+    try { await put(part); sent = part; }
+    catch (e) {
+      if (part.length === 1) fail.push({ i: part[0].i, err: e });
+      else for (const one of part) { try { await put([one]); sent.push(one); } catch (err) { fail.push({ i: one.i, err }); } }
+    }
+    // الاعتماد لو ماتمش: الطلب اتبعت خلاص ومستني في «طلبات القوة»، فمايتحسبش واقع
+    const mine = S.role === "hr" ? sent.filter(({ x: [, d] }) => canDecideSite(d.branch)) : [];
+    if (mine.length) { try { await approve(mine); } catch (e) { for (const one of mine) { try { await approve([one]); } catch (err) { console.warn("approve:", err.message); } } } }
+    onStep?.(Math.min(k + FORCE_BATCH, all.length));
   }
-  const mine = S.role === "hr" ? evs.filter(([, d]) => canDecideSite(d.branch)) : [];
-  for (let i = 0; i < mine.length; i += 400) {
-    const b = writeBatch(db);
-    mine.slice(i, i + 400).forEach(([r]) => b.update(r, { status: "approved", decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp() }));
-    await b.commit();
-  }
-  return mine.length;
+  return { ok, fail };
 }
+// طلب واحد: بيرجّع 1 لو اتعتمد على طول، وبيقع بالخطأ لو ماتبعتش
+async function sendOne(item) { const r = await sendForce([item]); if (r.fail.length) throw r.fail[0].err; return r.ok; }
 function changeEv(w, type, job, site, from, note, reason) {
   const code = recCode(w);
   if (!code) throw new Error(`${w.name}: لسه مالوش كود في السجل (عامل جديد مستني الـ HR).`);
@@ -1378,7 +1391,7 @@ $("w-rem")?.addEventListener("click", async e => {
     const ch = open.find(e => e.kind === "change");
     if (!await ask((ch ? `${w.name} عليه طلب ${evDesc(ch)} لسه مستني الـ HR — لو مشي فعلاً، الـ HR يرفض طلب التغيير.\n\n` : "")
       + `تسجل ${w.name} إنه مشي؟ (طلب خروج — السبب: اتشال من الكشف)`, { ok: "مشي", danger: true })) return;
-    const n = await sendForce([[doc(collection(db, "worker_events")), changeEv(w, "مشي", w.job, w.site, today(), "اتشال من الكشف", "أخرى")]]);
+    const n = await sendOne([doc(collection(db, "worker_events")), changeEv(w, "مشي", w.job, w.site, today(), "اتشال من الكشف", "أخرى")]);
     tell(n ? "اتسجل — السجل هيتحدّث خلال ثواني." : "طلب الخروج راح للـ HR يعتمده.");
   } catch (err) { tell("ماتسجلش: " + err.message); }
 });
@@ -1490,7 +1503,7 @@ $("w-save")?.addEventListener("click", async () => {
       return show($("w-msg"), "err", `${w.name} عليه طلب ${evDesc(lv || ch)} لسه مستني الـ HR — استنى قراره، أو عدّله أو ارفضه من «اعتماد الحالات ← طلبات القوة».`); }
     if (ch && !await ask(`${w.name} عليه طلب ${evDesc(ch)} لسه مستني الـ HR.\nلو مشي فعلاً كمّل، والـ HR يرفض طلب التغيير.`, { ok: "ابعت الخروج", danger: true })) { $("w-save").disabled = false; return; }
     const item = force ? forceItem(w, type, job, site, $("w-from").value, $("w-note").value.trim(), $("w-reason").value) : null;
-    const n = force ? await sendForce([item]) : 0;
+    const n = force ? await sendOne(item) : 0;
     let secMsg = "";
     if (secNew) {   // القسم: على طول في «ترتيب الكشف» (مش طلب قوة)
       const u = auth.currentUser;
@@ -1711,6 +1724,11 @@ function nidCheck(nid) {
   return "";
 }
 const TYPE_IN = { "اساسي": "اساسي", "أساسي": "اساسي", "سنوي": "اساسي", "موسمي": "يومية", "يوميه": "يومية", "يومية": "يومية", "بديل راحات": "بديل راحات", "بديل راحه": "بديل راحات", "مشي": "مشي", "حذف": "مشي" };
+function wPrev() {
+  $("w-prev-list").innerHTML = WS.pendingNew.map(n => `<tr><td>جديد</td><td>${esc(n.name)}<div class="muted" style="direction:ltr;text-align:right">${esc(n.nid)}</div></td>
+    <td>—</td><td><b>${esc(typeLabel(n.type))}</b> · ${esc(n.job)} · ${esc(n.site)}</td><td>من غير بطاقة</td></tr>`).join("") + WS.pending.map(p => `<tr><td>${esc(p.w.code)}</td><td>${esc(p.w.name)}</td>
+    <td>${esc(typeLabel(p.cur.type))} · ${esc(p.cur.job)} · ${esc(p.cur.site)}</td><td><b>${esc(typeLabel(p.type))}</b>${p.type !== "مشي" ? ` · ${esc(p.job)} · ${esc(p.site)}` : ""}</td><td>${esc(p.note)}</td></tr>`).join("");
+}
 $("w-file")?.addEventListener("change", async e => {
   hide($("w-up-msg")); $("w-preview").classList.add("hidden"); WS.pending = []; WS.pendingNew = [];
   const f = e.target.files[0]; if (!f) return;
@@ -1721,6 +1739,8 @@ $("w-file")?.addEventListener("change", async e => {
     const byCode = Object.fromEntries(WS.base.map(w => [String(w.code).toUpperCase(), w]));
     const openAll = await openEvsAll();   // العامل اللي عليه طلب خروج أو تغيير مستني: سطره مابيتبعتش
     const problems = []; let same = 0;
+    const lineOf = {};   // العامل اللي ليه سطرين في الشيت: الأول بس بيتاخد (الرقم القومي للجديد، والكود للموجود)
+    const twice = (k, i, who) => { if (lineOf[k]) { problems.push(`سطر ${i + 2}: ${who} — مكرر في الشيت (سطر ${lineOf[k]})`); return true; } lineOf[k] = i + 2; return false; };
     rows.forEach((r, i) => {
       let code = col(r, "الكود", "كود الموظف", "code").toUpperCase();
       // من غير كود: لو الرقم القومي موجود في الرواتب نجيب كوده ونعامله كتعديل
@@ -1739,7 +1759,8 @@ $("w-file")?.addEventListener("change", async e => {
         if (!W_SITES.includes(site) || leaveOnly(site)) { problems.push(`سطر ${i + 2}: الموقع "${site}" مش من مواقع الحضور`); return; }
         if (!typeOk(site, nt)) { problems.push(`سطر ${i + 2}: ${typeErr(site)}`); return; }
         if (!jobOk(site, job)) { problems.push(`سطر ${i + 2}: الوظيفة "${job}" مش من قايمة الوظايف`); return; }
-        WS.pendingNew.push({ nid, name, site, job, type: nt, phone });
+        if (twice("n" + nid, i, name)) return;
+        WS.pendingNew.push({ nid, name, site, job, type: nt, phone, line: i + 2 });
         return;
       }
       const w = byCode[code]; if (!w) { problems.push(`سطر ${i + 2}: الكود ${code} مش في مواقع الحضور`); return; }
@@ -1757,42 +1778,67 @@ $("w-file")?.addEventListener("change", async e => {
       // «ساري من»: تاريخ الإكسيل أو مكتوب 17-12-2026 / 2026-12-17 — غير كده السطر بيترفض هنا (قبل كده كان بيترفض وقت الحفظ)
       const fromIn = col(r, "ساري من"), from = fromIn ? swDay(fromIn) : today();
       if (!from) { problems.push(`سطر ${i + 2}: ${w.code} ${w.name} — «ساري من» مش تاريخ مفهوم (${fromIn}) — اكتبه زي 17-12-2026`); return; }
-      WS.pending.push({ w, cur, type, job, site, from, note: col(r, "ملاحظة") });
+      if (twice("c" + code, i, `${w.code} ${w.name}`)) return;
+      WS.pending.push({ w, cur, type, job, site, from, note: col(r, "ملاحظة"), line: i + 2 });
     });
+    // الجداد: البلاك ليست والطلب المفتوح بيبانوا هنا، مش وقت الحفظ
+    const good = [];
+    for (const n of WS.pendingNew) {
+      let why = "";
+      try {
+        if ((await getDoc(doc(db, "blacklist", n.nid))).exists()) why = "في البلاك ليست";
+        else if (await FORCE.openHire(FDB, n.nid, S.scoped ? W_SITES : null)) why = "عليه طلب إضافة مفتوح في «طلبات القوة»";
+      } catch (err) {}   // ماتقراش: القواعد بتتأكد تاني وقت الحفظ
+      if (why) problems.push(`سطر ${n.line}: ${n.name} — ${why}`); else good.push(n);
+    }
+    WS.pendingNew = good;
     // عمال على نفس المواقع في البوابة ومش في الشيت (مش بيتغيروا، للمعلومة بس)
     const seen = new Set(rows.map(r => col(r, "الكود", "كود الموظف", "code").toUpperCase()).filter(Boolean));
     rows.forEach(r => { const n = enDigits(col(r, "الرقم القومي", "الرقم القومى")).replace(/\D/g, ""); const k = n && WS.base.find(w => String(w.nid) === n); if (k) seen.add(String(k.code).toUpperCase()); });
     const fileSites = new Set(rows.map(r => col(r, "الموقع")).filter(s => W_SITES.includes(s)));
     const missing = WS.base.filter(w => { const c = current(w); return fileSites.has(c.site) && c.type !== "مشي" && !seen.has(String(w.code).toUpperCase()); });
     const missNote = !missing.length ? "" : `\nتنبيه: ${fmt(missing.length)} عامل على ${[...fileSites].join(" / ")} في البوابة مش موجودين في الشيت ومش هيتغيروا — لو مشيوا اكتبهم بالنوع "مشي": ` + missing.slice(0, 10).map(w => `${w.code} ${w.name}`).join("، ") + (missing.length > 10 ? " …" : "");
-    $("w-prev-list").innerHTML = WS.pendingNew.map(n => `<tr><td>جديد</td><td>${esc(n.name)}<div class="muted" style="direction:ltr;text-align:right">${esc(n.nid)}</div></td>
-      <td>—</td><td><b>${esc(typeLabel(n.type))}</b> · ${esc(n.job)} · ${esc(n.site)}</td><td>من غير بطاقة</td></tr>`).join("") + WS.pending.map(p => `<tr><td>${esc(p.w.code)}</td><td>${esc(p.w.name)}</td>
-      <td>${esc(typeLabel(p.cur.type))} · ${esc(p.cur.job)} · ${esc(p.cur.site)}</td><td><b>${esc(typeLabel(p.type))}</b>${p.type !== "مشي" ? ` · ${esc(p.job)} · ${esc(p.site)}` : ""}</td><td>${esc(p.note)}</td></tr>`).join("");
+    wPrev();
     show($("w-up-msg"), problems.length ? "warn" : "info", `${fmt(WS.pending.length)} تعديل و${fmt(WS.pendingNew.length)} عامل جديد جاهزين للحفظ.` + (same ? `\n${fmt(same)} عامل بياناتهم مطابقة للبوابة ومش محتاجين تعديل.` : "") + missNote + (problems.length ? `\n${problems.length} سطر فيهم مشكلة ومش هيتحفظوا:\n` + problems.slice(0, 15).join("\n") : ""));
     $("w-up-msg").style.whiteSpace = "pre-line";
     if (WS.pending.length || WS.pendingNew.length) $("w-preview").classList.remove("hidden");
   } catch (err) { show($("w-up-msg"), "err", "مش قادر أقرا الملف: " + err.message); }
 });
-$("w-discard")?.addEventListener("click", () => { WS.pending = []; $("w-preview").classList.add("hidden"); $("w-file").value = ""; hide($("w-up-msg")); });
+$("w-discard")?.addEventListener("click", () => { WS.pending = []; WS.pendingNew = []; $("w-preview").classList.add("hidden"); $("w-file").value = ""; hide($("w-up-msg")); });
 $("w-apply")?.addEventListener("click", async () => {
   if (!WS.pending.length && !WS.pendingNew.length) return;
-  $("w-apply").disabled = true;
+  $("w-apply").disabled = true; $("w-discard").disabled = true;
+  const say = t => show($("w-up-msg"), "info", t), u = auth.currentUser, fail = [];
+  const why = err => err.code === "permission-denied" ? "القواعد رفضته (بلاك ليست، أو عليه طلب قبل كده، أو مش من فروعك)" : err.message;
   try {
-    const u = auth.currentUser;
-    // الجداد: عامل مؤقت (new_workers من غير بطاقة) + طلب إضافة للـ HR
+    const nNew = WS.pendingNew.length, nChg = WS.pending.length;
+    // الجداد: عامل مؤقت (new_workers من غير بطاقة) + طلب إضافة للـ HR. كل واحد لوحده: اللي يترفض مابيوقفش اللي بعده
+    const leftNew = [], leftChg = []; let k = 0;
     for (const n of WS.pendingNew) {
-      const b = writeBatch(db), evRef = doc(collection(db, "worker_events"));
-      b.set(doc(db, "new_workers", n.nid), { nid: n.nid, name: n.name, site: n.site, job: n.job, type: n.type, role: n.type === "اساسي" ? "roster" : "replacement",
-        no_card: true, first_day: today(), event_id: evRef.id, added_by: u.uid, added_email: actorEmail(u), at: serverTimestamp() });
-      b.set(evRef, FORCE.hireEvent(actor(), { branch: n.site, name: n.name, nid: n.nid, phone: n.phone, job: n.job, type: n.type, first_day: today() }));
-      await b.commit();
+      say(`بيحفظ الجداد… ${fmt(++k)} من ${fmt(nNew)}`);
+      try {
+        const b = writeBatch(db), evRef = doc(collection(db, "worker_events"));
+        b.set(doc(db, "new_workers", n.nid), { nid: n.nid, name: n.name, site: n.site, job: n.job, type: n.type, role: n.type === "اساسي" ? "roster" : "replacement",
+          no_card: true, first_day: today(), event_id: evRef.id, added_by: u.uid, added_email: actorEmail(u), at: serverTimestamp() });
+        b.set(evRef, FORCE.hireEvent(actor(), { branch: n.site, name: n.name, nid: n.nid, phone: n.phone, job: n.job, type: n.type, first_day: today() }));
+        await b.commit();
+      } catch (err) { leftNew.push(n); fail.push(`سطر ${n.line}: ${n.name} — ${why(err)}`); }
     }
-    const evs = WS.pending.map(p => forceItem(p.cur, p.type, p.job, p.site, p.from, p.note, "أخرى"));
-    const nOk = await sendForce(evs), nOff = evs.filter(x => x[2]).length;
-    show($("w-up-msg"), "ok", `اتبعت ${fmt(WS.pending.length)} تعديل و${fmt(WS.pendingNew.length)} عامل جديد للـ HR` + (nOk ? ` — منهم ${fmt(nOk)} تعديل تم اعتماده على طول.` : ".")
+    const items = [];
+    for (const x of WS.pending) { try { items.push([x, forceItem(x.cur, x.type, x.job, x.site, x.from, x.note, "أخرى")]); } catch (err) { leftChg.push(x); fail.push(`سطر ${x.line}: ${err.message}`); } }
+    const evs = items.map(x => x[1]);
+    if (evs.length) say(`بيحفظ التعديلات… 0 من ${fmt(evs.length)}`);
+    const res = await sendForce(evs, d => say(`بيحفظ التعديلات… ${fmt(d)} من ${fmt(evs.length)}`)), bad = new Set(res.fail.map(x => x.i));
+    res.fail.forEach(x => { const it = items[x.i][0]; leftChg.push(it); fail.push(`سطر ${it.line}: ${it.w.code} ${it.w.name} — ${why(x.err)}`); });
+    const nOff = evs.filter((x, i) => x[2] && !bad.has(i)).length, nOk = res.ok, sNew = nNew - leftNew.length, sChg = nChg - leftChg.length;
+    // اللي اتبعت بيتشال من المراجعة، واللي وقع بيفضل ظاهر عشان «احفظ» تاني يجرّبه هو بس
+    WS.pending = leftChg; WS.pendingNew = leftNew; wPrev();
+    if (!fail.length) { $("w-preview").classList.add("hidden"); $("w-file").value = ""; }
+    show($("w-up-msg"), fail.length ? "warn" : "ok", `اتبعت ${fmt(sChg)} تعديل و${fmt(sNew)} عامل جديد للـ HR` + (nOk ? ` — منهم ${fmt(nOk)} تعديل تم اعتماده على طول.` : ".")
       + (nOff ? ` و${fmt(nOff)} اسم اتشال من الكشف المطبوع لحد قرار الـ HR (أساسي اتحوّل يومية/بديل أو اتنقل).` : "")
-      + " الجداد بيظهروا في «اعتماد الحالات ← طلبات القوة».");
-    WS.pending = []; WS.pendingNew = []; $("w-preview").classList.add("hidden"); $("w-file").value = "";
+      + (sNew ? " الجداد بيظهروا في «اعتماد الحالات ← طلبات القوة»." : "")
+      + (fail.length ? `\n${fmt(fail.length)} ماتبعتوش وفاضلين في الجدول («احفظ» تاني بيجرّبهم هم بس):\n` + fail.slice(0, 20).join("\n") : ""));
   } catch (err) { show($("w-up-msg"), "err", "ماتحفظش: " + err.message); }
+  $("w-discard").disabled = false;
   $("w-apply").disabled = false;
 });
