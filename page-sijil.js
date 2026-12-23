@@ -156,6 +156,22 @@ $("refresh").onclick = () => load(true);   // ب5: «تحديث» = السجل �
 
 // ===== كارت العامل (بيقرا السجل كامل بتاريخه — قراية واحدة) =====
 const HK = { hire: "تعيين", leave: "خروج", change: "تغيير", insurance: "تأمين" };
+const val = v => esc((typeof v === "string" ? dTxt(v) : v) || "—");   // تاريخ جوه التغيير (تاريخ التعيين…) = 20-11-2026 زي باقي البوابة
+// معنى تاريخ الحركة (h.on) — غير يوم تسجيلها: خروج بيتسجل النهارده بتاريخ آخر يوم شغل من شهرين كان بيبان كإنه قبل اللي تحته (محمود 23-12)
+const HON = { hire: "أول يوم", leave: "آخر يوم شغل", change: "ساري من", insurance: "بتاريخ" };
+// يوم التسجيل: من الطلب نفسه (worker_events.applied_at، أو hr_events لاستقالة / فصل من «اعتماد الحالات»).
+// تحديثات السيرفر (سكريبت) مالهاش طلب، ورقمها آخره تاريخها: hr-file-hire-date-2026-12-09
+const SCRIPT_DAY = /-(20\d{2}-\d{2}-\d{2})$/;
+async function recordedOn(h) {
+  const sd = SCRIPT_DAY.exec(h.event || ""); if (sd) return "من تحديث السيرفر " + dTxt(sd[1]);
+  const ref = h.event ? doc(db, "worker_events", h.event) : h.hr_event ? doc(db, "hr_events", h.hr_event) : null;
+  if (!ref) return "";
+  try {
+    const d = await getDoc(ref), e = d.exists() ? d.data() : {};
+    const t = e.applied_at || e.record?.at || e.decided_at;
+    return t ? "اتسجل " + dTxt(t) : "";
+  } catch (err) { return "يوم التسجيل ماتقراش"; }
+}
 const INS_H = { social: { in: "اجتماعي دخول", out: "اجتماعي خروج" }, health: { in: "صحي إضافة", out: "صحي حذف" } };
 const FL = { type: "النوع", job: "الوظيفة", site: "الموقع" };
 $("list").onclick = async e => {
@@ -166,10 +182,12 @@ $("list").onclick = async e => {
   try { const d = await getDoc(doc(db, "workers", r.id)); x = d.data() || {}; } catch (err) { x = {}; }
   const kv = rows => `<dl class="kv">${rows.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
   const so = socTxt(r), he = hlTxt(r);
-  const hist = (x.history || []).slice().reverse().map(h => {
-    const what = h.kind === "change" ? Object.entries(h.to || {}).map(([k, v]) => `${FL[k] || esc(k)}: ${esc((h.from || {})[k] || "—")} ← ${esc(v)}`).join("، ")
+  const moves = (x.history || []).slice().reverse();   // السيرفر بيضيف في الآخر، فالمعكوس = الأحدث تسجيلاً فوق
+  const hist = moves.map((h, i) => {
+    const what = h.kind === "change" ? Object.entries(h.to || {}).map(([k, v]) => `${FL[k] || esc(k)}: ${val((h.from || {})[k])} ← ${val(v)}`).join("، ")
       : h.kind === "leave" ? esc(h.reason || "") : h.kind === "insurance" ? esc(INS_H[h.ins]?.[h.move] || "") : h.rehire ? "رجع بكوده" : "";
-    return `<li><b>${HK[h.kind] || esc(h.kind)}</b> ${esc(h.on || "")}${what ? " — " + what : ""} <span class="muted">(${esc(h.by_email || "")})</span></li>`;
+    return `<li><b>${HK[h.kind] || esc(h.kind)}</b>${what ? " — " + what : ""}${h.on ? ` — <span style="white-space:nowrap">${HON[h.kind] || "بتاريخ"} ${esc(dTxt(h.on))}</span>` : ""}
+      <div class="muted"><span data-rec="${i}"></span>${h.by_email ? `<span>${esc(h.by_email)}</span>` : ""}</div></li>`;
   }).join("");
   $("wm-box").innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;"><h2 style="margin:0;">${esc(r.name)} — ${esc(r.code)}</h2><button class="btn sec small" id="wm-x">قفل</button></div>
     ${kv([["كود البوابة", esc(r.portal_code)], ["الرقم القومي", `<span dir="ltr">${esc(r.nid)}</span>`], ["التليفون", `<span dir="ltr">${esc(r.phone || "—")}</span>`], ["الميلاد", esc(r.birth || x.birth)],
@@ -180,7 +198,10 @@ $("list").onclick = async e => {
     <div class="sec"><h3>التأمين الصحي — <span class="${cls(he)}">${esc(he)}</span></h3>${kv([["CRT", esc(r.h.crt)], ["من", esc(r.h.since)], ["اتحذف", esc(r.h.deleted)]])}</div>
     ${r.todo ? `<div class="sec"><h3>المطلوب</h3><p>${esc(r.todo)}</p></div>` : ""}
     ${(x.notes || []).length ? `<div class="sec"><h3>ملاحظات</h3><p class="muted">${esc(x.notes.join("، "))}</p></div>` : ""}
-    <div class="sec"><h3>التاريخ</h3>${hist ? `<ul class="hist">${hist}</ul>` : `<p class="muted">مفيش تغييرات من ساعة السجل الموحد (5/11/2026).</p>`}</div>`;
+    <div class="sec"><h3>الحركات${moves.length > 1 ? ` <span class="muted">(الأحدث تسجيلاً فوق)</span>` : ""}</h3>${hist ? `<ul class="hist">${hist}</ul>` : `<p class="muted">مفيش تغييرات من ساعة السجل الموحد (${esc(dTxt("2026-11-05"))}).</p>`}</div>`;
+  // يوم التسجيل بييجي بعد ما الكارت يظهر. الخانات متاخدة من الكارت ده، فلو اتفتح كارت تاني مايتكتبش فيه
+  const recs = [...$("wm-box").querySelectorAll("[data-rec]")];
+  moves.forEach(async (h, i) => { const t = await recordedOn(h); if (t && recs[i]) recs[i].textContent = t; });
 };
 $("wm").onclick = e => { if (e.target.id === "wm" || e.target.id === "wm-x") $("wm").classList.add("hidden"); };
 

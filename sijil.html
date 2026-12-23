@@ -108,7 +108,7 @@ tbody tr{cursor:pointer;} tbody tr:hover{background:#fbeceb;}
 #wm .box{background:#fff;border-radius:20px;max-width:760px;width:100%;padding:16px 18px;}
 .kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13.5px;} .kv dt{color:#6a6e75;} .kv dd{margin:0;}
 .sec{border-top:1px solid #eee;margin-top:12px;padding-top:10px;} .sec h3{font-size:14px;margin-bottom:6px;}
-.hist li{margin:0 18px 4px 0;font-size:13px;}
+.hist li{margin:0 18px 8px 0;font-size:13px;} .hist [data-rec]:not(:empty)+span::before{content:" — ";}
 @media(max-width:600px){.kv{grid-template-columns:110px 1fr;}}
 button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
@@ -202,7 +202,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="wm" class="hidden"><div class="box" id="wm-box"></div></div>
 
-<script type="module" src="page-sijil.js?v=20261222a"></script>
+<script type="module" src="page-sijil.js?v=20261223a"></script>
 <script src="sw-reg.js"></script>
 </body>
 </html>
