@@ -185,6 +185,10 @@ function render() {
     if (!st.value || st.value === S.cyAuto) { st.value = sug; S.cyAuto = sug; }   // الاقتراح بيتحدث لما بيانات الدورة توصل — إلا لو الأدمن كتب شهر بإيده
     $("cy-end").textContent = st.value ? "لحد " + monthAr(addMonths(st.value, 5)) : "";
     $("cy-go").textContent = cy ? "ابدأ الدورة الجاية" : "ابدأ دورة";
+    // الدورة الجاية بتتبدأ بعد ما الحالية تخلص بس (محمود 24-12): قبل كده ضغطة بدري كانت بتخلي كل العمال «ما استلموش» ومن غير رجوع
+    const wait = !!cy && ym(new Date()) <= cy.end;
+    $("cy-go").disabled = st.disabled = wait;
+    if (wait) $("cy-end").textContent = `الدورة الجاية تتبدأ من أول ${monthAr(addMonths(cy.end, 1))}`;
     $("st-log").innerHTML = S.stock.slice().sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0)).map(s =>
       `<tr><td>${s.at?.toDate ? ymd(s.at.toDate()) : "…"}</td><td>${esc(ITEM[s.item]?.ar || s.item)}</td><td>${esc(s.size)}</td><td class="num" dir="ltr">${s.qty}</td><td>${esc(s.note || "")}</td></tr>`
     ).join("") || `<tr><td colspan="5" class="muted">لسه مفيش دفعات.</td></tr>`;
@@ -364,6 +368,8 @@ $("cy-go").onclick = async () => {
   const start = $("cy-start").value;
   if (!/^20\d{2}-\d{2}$/.test(start)) return show($("st-msg"), "err", "اختار شهر البداية.");
   const end = addMonths(start, 5);
+  if (S.cycle && ym(new Date()) <= S.cycle.end) return show($("st-msg"), "err", `الدورة الحالية لسه لحد ${monthAr(S.cycle.end)} — الجاية تتبدأ من أول ${monthAr(addMonths(S.cycle.end, 1))}.`);
+  if (S.cycle && start > ym(new Date())) return show($("st-msg"), "err", "شهر البداية لسه ماجاش — اختار الشهر الحالي أو اللي قبله.");
   if (S.cycle && start <= S.cycle.end) return show($("st-msg"), "err", `الدورة الحالية لسه لحد ${monthAr(S.cycle.end)} — الجديدة لازم تبدأ بعدها.`);
   if (!await ask(`تبدأ دورة ${S.site}: ${monthAr(start)} ← ${monthAr(end)}؟\nكل العمال هيبقوا «ما استلموش» في الدورة الجديدة.`, { ok: "ابدأ الدورة" })) return;
   try {
