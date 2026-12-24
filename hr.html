@@ -109,6 +109,21 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
  .ev .ft:not(.edit)>.btn{flex:1 1 auto;}
 }
 }
+/* اعتماد الحالات: كل حالة سطر واحد (24-12) */
+#list{gap:6px;} .lv{grid-column:1/-1;} #list .lv{border-radius:14px;}
+.lv .ln{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.1fr) auto auto;gap:4px 12px;align-items:center;padding:8px 14px;}
+#list .lv .nm{font-size:15px;line-height:1.4;} .lv .ln .muted{font-size:12px;} .lv .dt b{font-size:14px;} .lv .dt{overflow-wrap:anywhere;} .lv .pills{margin-top:2px;}
+#list .lv .ln .ft{padding:0;border:0;justify-content:flex-end;} .lv .ft select{min-height:38px;max-width:150px;}
+.lv .sa{display:flex;align-items:center;gap:6px;font-size:12px;color:#6b6b6b;} #list .lv .sa input{flex:none;width:64px;min-height:38px;padding:4px 6px;}
+.lv .tg::after{content:" ▾";} .lv .tg[aria-expanded=true]::after{content:" ▴";}
+.lv>.warn{margin:0 14px 8px;} .lv .more{border-top:1px solid #f0f1f3;padding:10px 14px;} .lv .more>input{width:100%;margin-bottom:8px;} .lv .more>.row{margin-bottom:8px;}
+.lv .mb{display:flex;gap:14px;align-items:flex-start;} .lv .phs{flex:0 0 320px;border-radius:12px;overflow:hidden;} #list .lv .phs>.ph{height:260px;} .lv .mb .bd{padding:0;} .lv .mb dl{margin-top:0;}
+#toast{position:fixed;inset-inline:12px;bottom:14px;max-width:560px;margin:0 auto;z-index:8;white-space:pre-line;box-shadow:0 4px 18px rgba(0,0,0,.18);cursor:pointer;}
+@media(max-width:860px){
+ .lv .ln{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;} .lv .dt{grid-row:2;grid-column:1/-1;} .lv .tg{grid-row:1;grid-column:2;}
+ #list .lv .ln .ft{grid-column:1/-1;} #list .lv .ln .ft select,.lv .sa{flex:1 1 100%;max-width:none;} #list .lv .ln .ft .btn{flex:1 1 auto;min-height:44px;}
+ .lv .mb{flex-direction:column;} .lv .phs{flex:none;width:100%;}
+}
 button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
@@ -259,6 +274,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261223b"></script>
+<script type="module" src="page-hr.js?v=20261224a"></script>
 </body>
 </html>

@@ -4,7 +4,14 @@ import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
 import { absStart } from './absence.js?v=20261222a';   // تاب «الغياب» (تقرير الغياب — 6-12)
 const $ = id => document.getElementById(id);
-function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
+function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; if (el.id === "msg") toast(el, t, x); }
+// رسالة «اعتماد الحالات» مكانها فوق القايمة: لو الـ HR نازل تحت بتظهر كمان في آخر الشاشة
+let TOAST_T = 0;
+function toast(el, t, x) {
+  let b = $("toast"); if (!b) { b = document.createElement("div"); b.id = "toast"; b.setAttribute("aria-hidden", "true"); b.onclick = () => { b.className = "hidden"; }; document.body.appendChild(b); }
+  const r = el.getBoundingClientRect(), off = el.offsetHeight > 0 && (r.bottom < 0 || r.top > innerHeight);
+  b.className = off ? "msg show " + t : "hidden"; b.textContent = x; clearTimeout(TOAST_T); if (off) TOAST_T = setTimeout(() => { b.className = "hidden"; }, t === "err" ? 9000 : 3500);
+}
 const TY = { sick: "مرضي", leave: "إجازة", resign: "استقالة" };
 const ST = { pending: "مستني HR تيما", client_wait: "مستني رد العميل", approved: "معتمد", rejected: "مرفوض" };
 // صور المحضر المختوم لإصابة العمل (لحد 3)
@@ -25,7 +32,7 @@ function loadImgs(id) {
 async function fillImgs(id) {
   const els = () => document.querySelectorAll(`img[data-lazy="${CSS.escape(id)}"]`);
   try {
-    const d = await loadImgs(id);
+    const d = await loadImgs(id); markSeen(id);
     els().forEach(im => { const v = d[im.dataset.f]; if (v) { im.src = v; im.style.display = ""; im.closest(".ph")?.querySelector(".lz")?.remove(); } else { const t = im.closest(".ph")?.querySelector(".lz"); if (t) t.textContent = "الصورة مش موجودة"; } });
   } catch (err) {
     els().forEach(im => { const t = im.closest(".ph")?.querySelector(".lz"); if (t) t.textContent = "مش قادر أحمّل الصورة — دوس تاني"; });
@@ -792,6 +799,101 @@ const kindSel = e => e.type !== "leave" ? "" : `<select data-kind="${esc(e.id)}"
 // و11: مين سجّل الحالة: طلب مشرف = «مشرف <الموقع>» (الإيميل في التلميح)، الأدمن «ادمن»، والمكتب بإيميله زي ما هو
 const byTxt = e => e.source === "supervisor" && /@/.test(String(e.by_email || "")) ? "مشرف " + (placeOf(e) || e.site || "") : (e.by_email || "");
 const byTitle = e => byTxt(e) !== (e.by_email || "") ? ` title="${esc(e.by_email)}"` : "";
+const phHtml = e => `<div class="ph" ${hasImg(e, "image") ? `data-zoom="${esc(e.id)}"` : ""}>${e.image ? `<img src="${esc(e.image)}" alt="">` : hasImg(e, "image") ? lazyImg(e, "image", "") : `<span class="muted">${e.image_path ? "الصورة اتنقلت لسيرفر الشركة" : e.type === "leave" ? "الإجازة مالهاش صورة" : e.image_missing ? "الصورة مش لاقيها على Drive" : "مفيش صورة"}</span>`}</div>`;
+const dlHtml = e => `<dl>
+          <dt>الكود</dt><dd>${esc(e.code)}${e.nid ? ` — <span dir="ltr">${esc(e.nid)}</span>` : ""}</dd>
+          <dt>المكان</dt><dd>${esc([placeOf(e), e.job].filter(Boolean).join(" — "))}</dd>
+          ${e.type === "resign" ? `<dt>السبب</dt><dd>${esc(e.reason || "—")}</dd><dt>من تاريخ</dt><dd>${esc(dTxt(e.entry_date))} (يوم التسجيل)${isDis(e) && e.status === "pending" ? ` — <b>لو آخر يوم اشتغله غير كده، عدّله من «تعديل» قبل الاعتماد</b>` : ""}</dd>`
+            : `<dt>من</dt><dd>${esc(dTxt(e.from))} لحد ${esc(dTxt(e.to))} — ${esc(cnt(e.days, "يوم"))}${e.approved_days != null && +e.approved_days < +e.days ? ` — <b>العميل اعتمد ${esc(e.approved_days)}</b>` : ""}</dd>`}
+          ${isInj(e) ? injuryHtml(e) : ""}
+          ${e.type === "sick" && (e.cause || e.hospital) ? `<dt>السبب</dt><dd>${esc(e.cause || "—")}</dd><dt>المستشفى</dt><dd>${esc(e.hospital || "—")}</dd>` : ""}
+          <dt>اتسجل</dt><dd${byTitle(e)}>${esc([dTxt(e.entry_date), byTxt(e), SRC[e.source]].filter(Boolean).join(" — "))}</dd>
+          ${e.original && (e.edited || e.client) ? `<dt>الأصل</dt><dd>${esc(e.original.type ? tyTxt({ type: e.original.type, leave_kind: e.leave_kind }) : "")} ${esc(dTxt(e.original.from || e.original.entry_date))}${e.original.to ? " → " + esc(dTxt(e.original.to)) : ""}</dd>` : ""}
+          ${e.hr_ok_email ? `<dt>HR تيما</dt><dd>وافق — ${esc(e.hr_ok_email)} ${esc(tsTxt(e.hr_ok_at))}</dd>` : ""}
+          ${e.status === "client_wait" ? `<dt>العميل</dt><dd>${e.sent_at ? `اتبعتت ${esc(tsTxt(e.sent_at))} — مستني الرد` : "لسه مااتصدّرتش في ملف للعميل"}</dd>` : ""}
+          ${e.client ? `<dt>العميل</dt><dd>${CDEC[e.client.decision] || ""}${e.client.decision === "modified" ? ` (${esc(dTxt(e.client.from))} → ${esc(dTxt(e.client.to))})` : ""}${e.client.note ? ` — ${esc(e.client.note)}` : ""}</dd>` : ""}
+          ${e.decided_email && !e.client ? `<dt>القرار</dt><dd>${esc(e.decided_email)}${e.note ? ` — ${esc(e.note)}` : ""}</dd>` : e.note ? `<dt>ملاحظة</dt><dd>${esc(e.note)}</dd>` : ""}
+        </dl>`;
+const editHtml = e => { const toClient = needsClient(e); return `${EDIT === e.id ? `<div class="ft edit" style="flex-direction:column;align-items:stretch;background:#fffdf5">
+        <label class="f">النوع<select data-et><option value="sick" ${e.type === "sick" ? "selected" : ""}>مرضي</option><option value="leave" ${e.type === "leave" ? "selected" : ""}>إجازة</option><option value="resign" ${e.type === "resign" ? "selected" : ""}>${e.leave_kind === "dismiss" ? "فصل" : "استقالة"}</option></select></label>
+        <label class="f">نوع الإجازة (لو إجازة)<select data-ek><option value="annual" ${e.kind !== "unpaid" ? "selected" : ""}>ج — إجازة (ليه رصيد)</option><option value="unpaid" ${e.kind === "unpaid" ? "selected" : ""}>خ — بدون أجر (ملوش رصيد)</option></select></label>
+        <div class="row"><label class="f">من (أو تاريخ ${e.leave_kind === "dismiss" ? "الفصل" : "الاستقالة"})<input type="date" data-ef value="${esc(e.type === "resign" ? e.entry_date : (e.from || (isInj(e) && prevInjury(e) ? dayAfter(prevInjury(e).to || prevInjury(e).from) : "")))}"></label>
+        <label class="f">لحد<input type="date" data-eto value="${esc(e.to || "")}"></label></div>
+        <div data-esick${e.type === "sick" ? "" : ' class="hidden"'}><span class="muted" style="font-size:12px;">لو مرضي:</span>${sickFields({ ...e, type: "sick" })}</div>
+        <input aria-label="سبب التعديل" placeholder="سبب التعديل" data-note="${esc(e.id)}">
+        <div class="row"><button class="btn ok small" data-esave="${esc(e.id)}">احفظ و${toClient ? "ابعت للعميل" : "اعتمد"}</button><button class="btn sec small" data-ecancel="1">إلغاء</button></div></div>` : ""}`; };
+const cEditHtml = e => `${CEDIT === e.id ? `<div class="ft edit" style="flex-direction:column;align-items:stretch;background:#f4f8fd">
+        <b style="font-size:13px;">العميل وافق بمدة تانية</b>
+        <div class="row"><label class="f">من<input type="date" data-cf value="${esc(e.from)}"></label><label class="f">لحد<input type="date" data-cto value="${esc(e.to)}"></label></div>
+        <input aria-label="ملاحظة العميل (اختياري)" placeholder="ملاحظة العميل (اختياري)" data-cnote="${esc(e.id)}">
+        <div class="row"><button class="btn ok small" data-csave="${esc(e.id)}">سجّل</button><button class="btn sec small" data-ccancel="1">إلغاء</button></div></div>` : ""}`;
+const mahHtml = e => `${hasImg(e, "image2") ? `<div style="display:flex;border-top:1px solid #e5e5e5;">${MAHDAR.filter(f => hasImg(e, f)).map((f, i) => `<div class="ph" style="height:120px;flex:1;${i ? "border-right:1px solid #e5e5e5;" : ""}" data-zoom2="${esc(e.id)}" data-f="${f}" title="المحضر المختوم ${i + 1}">${e[f] ? `<img src="${esc(e[f])}" alt="المحضر">` : lazyImg(e, f, "المحضر")}</div>`).join("")}</div>` : e.sick_kind === "injury" && e.source === "supervisor" ? `<div class="warn" style="margin:6px 12px 0;">مفيش صورة المحضر</div>` : ""}`;
+const warnHtml = e => `${e.changed ? `<div class="warn">السطر اتعدل في الشيت بعد القرار — راجعه${changedHtml(e)}<div style="margin-top:4px;">«اعتماد» أو «رفض» بيتطبق على البيانات الجديدة دي.</div></div>` : ""}
+${recNote(e) ? `<div class="warn" style="white-space:pre-line;">${esc(recNote(e))}</div>` : ""}
+${e.deleted_in_sheet ? `<div class="warn">السطر اتمسح من الشيت</div>` : ""}${isDis(e) && e.status === "pending" ? `<div class="warn">لو آخر يوم اشتغله غير ${esc(dTxt(e.entry_date))}، عدّله من «تعديل» قبل الاعتماد.</div>` : ""}`;
+// ===== كل حالة سطر واحد (محمود 24-12) =====
+// كل حالة كانت كارت طوله نص شاشة، وأغلب القرارات دوسة واحدة. دلوقتي: الاسم والتاريخ والزراير والتنبيهات ظاهرين، والصورة
+// والتفاصيل وخانات الكتابة مطويين وبيتفتحوا من «الصورة» (والصورة بتتحمّل ساعتها بس). لو فيه خانة لازمة ناقصة السطر بيتفتح عليها.
+const OPEN_L = new Set();   // المفتوح — القايمة بتترسم تاني مع كل تغيير
+// ===== المرضي مابيتعمدش غير بعد ما صورته تتفتح (محمود 24-12) =====
+// SEEN: رقم الحالة ← وقت ما صورتها ظهرت قدام الـ HR (اتحمّلت والسطر مفتوح). الحالة اللي مالهاش صورة على البوابة مالهاش شرط.
+const SEEN = new Map();
+const picsOf = e => ["image", ...MAHDAR].filter(f => hasImg(e, f));
+function markSeen(id) {
+  if (SEEN.has(id) || !OPEN_L.has(id)) return;
+  const e = ALL.find(x => x.id === id); if (!e) return;
+  if (IMGS_OK.has(id) || picsOf(e).some(f => imgSrc(e, f))) SEEN.set(id, Date.now());
+}
+// null = تمام. غير كده السطر بيتفتح وبيرجّع الرسالة. نص ثانية عشان الدوسة المكررة ماتعمدش قبل ما حد يلحق يبص
+function mustSee(e) {
+  if (!picsOf(e).length || (SEEN.has(e.id) && Date.now() - SEEN.get(e.id) > 500)) return null;
+  const first = !OPEN_L.has(e.id); openLine(e.id, true);
+  return first ? `راجع صورة ${e.name} اللي اتفتحت، ودوس اعتماد تاني.` : `صورة ${e.name} لسه بتحمّل — استنى تظهر ودوس تاني. لو مش بتظهر، دوس على مكانها.`;
+}
+const canDecide = e => e.status === "pending" || !!e.changed;
+const btn = (c, k, e, t) => `<button class="btn ${c} small" data-${k}="${esc(e.id)}">${t}</button>`;
+function actHtml(e) {
+  if (canDecide(e)) return kindSel(e) + btn("ok", "ap", e, needsClient(e) && e.type !== "resign" ? "موافقة ← للعميل" : "اعتماد") + btn("sec", "ed", e, "تعديل") + btn("danger", "rj", e, "رفض");
+  if (e.status === "client_wait" && e.type === "sick") return `<label class="sa">الأيام المعتمدة<input type="number" min="0" max="${esc(e.days)}" value="${esc(e.days)}" data-sa="${esc(e.id)}"></label>` + btn("ok", "sok", e, "سجّل رد العميل") + btn("danger", "back", e, "رجّعها لتيما");
+  if (e.status === "client_wait") return btn("ok", "cok", e, "العميل وافق") + btn("sec", "ced", e, "وافق بمدة تانية") + btn("danger", "crj", e, "العميل رفض") + btn("danger", "back", e, "رجّعها لتيما");
+  return btn("danger", "back", e, "رجّعها مستنية");
+}
+const noteIn = (e, t) => `<input aria-label="${t}" placeholder="${t}" data-note="${esc(e.id)}">`;
+const formHtml = e => canDecide(e) ? sickFields(e) + noteIn(e, "ملاحظة (إجبارية لو هترفض)")
+  : e.status === "client_wait" ? noteIn(e, "ملاحظة العميل (إجبارية لو رفض)") : "";
+function lineHtml(e) {
+  const open = OPEN_L.has(e.id), busy = VIEW || EDIT === e.id || CEDIT === e.id, pics = ["image", ...MAHDAR].filter(f => hasImg(e, f)).length;
+  const when = e.type === "resign" ? dTxt(e.entry_date) : e.from ? dTxt(e.from) + (e.to && e.to !== e.from ? " ← " + dTxt(e.to) : "") : "";
+  const sub = [e.type !== "resign" && e.days ? cnt(e.days, "يوم") : "", e.type === "resign" ? e.reason : e.type === "sick" ? e.cause : ""].filter(Boolean).join(" — ");
+  return `
+    <div class="ev lv">
+      <div class="ln">
+        <div><div class="nm">${esc(e.name)}</div><div class="muted">${esc([e.code, placeOf(e), e.job].filter(Boolean).join(" — "))}</div></div>
+        <div class="dt"><b>${esc(when || "من غير تاريخ")}</b>${sub ? ` <span class="muted">${esc(sub)}</span>` : ""}
+          <div class="pills"><span class="pill t-${cls(e.type)}">${tyTxt(e)}${e.kind ? " " + (KINDS[e.kind] || "") : ""}</span>${e.status === "pending" ? "" : `<span class="pill s-${cls(e.status)}">${stTxt(e)}</span>`}</div></div>
+        <button class="btn sec small tg" data-tog="${esc(e.id)}" aria-expanded="${open}">${pics > 1 ? "الصور" : pics ? "الصورة" : "التفاصيل"}</button>
+        ${busy ? "" : `<div class="ft">${actHtml(e)}</div>`}
+      </div>
+      ${warnHtml(e)}
+      <div class="more${open ? "" : " hidden"}">
+        ${busy ? "" : formHtml(e)}
+        <div class="mb">${e.type !== "leave" || pics || e.image_path || e.image_missing ? `<div class="phs">${phHtml(e)}${mahHtml(e)}</div>` : ""}<div class="bd">${dlHtml(e)}</div></div>
+      </div>
+      ${editHtml(e)}${cEditHtml(e)}
+    </div>`;
+}
+// اللي الـ HR كتبه أو اختاره في القايمة ولسه ماحفظوش (ملاحظة، ج / خ، سبب المرضي…) كان بيتمسح لو زميله قرر في حالة تانية وقتها
+const KEEP = ["note", "kind", "sk", "cause", "hosp", "sa"];
+function keepTyped(box) {
+  const out = [], act = document.activeElement;
+  KEEP.forEach(k => box.querySelectorAll(`[data-${k}]`).forEach(el => {
+    const was = el.tagName === "SELECT" ? [...el.options].find(o => o.defaultSelected)?.value : el.defaultValue;
+    if (el.value !== was || el === act) out.push({ k, id: el.dataset[k], v: el.value, dirty: el.value !== was, at: el === act ? [el.selectionStart, el.selectionEnd] : null });
+  }));
+  return () => out.forEach(o => { const el = [...box.querySelectorAll(`[data-${o.k}]`)].find(x => x.dataset[o.k] === o.id); if (!el) return;
+    if (o.dirty) el.value = o.v;
+    if (o.at) { el.focus({ preventScroll: true }); if (o.at[0] != null) try { el.setSelectionRange(...o.at); } catch (e) {} } });
+}
 function render() {
   const st = $("f-st").value, ty = $("f-ty").value, gr = $("f-gr").value, q = $("f-q").value.trim();
   // اللي اتعدل في الشيت بعد القرار بيظهر مع «مستني HR تيما» وفوق خالص، عشان محدش يفوّته
@@ -799,55 +901,9 @@ function render() {
   const list = ALL.filter(e => (!st || e.status === st || (st === "pending" && (e.changed || srvErr(e)))) && (!ty || e.type === ty) && (!gr || groupOf(e) === gr)
       && (!q || [e.name, e.code, e.nid, placeOf(e)].some(x => String(x || "").includes(q))))
     .sort((a, b) => (b.changed || srvErr(b) ? 1 : 0) - (a.changed || srvErr(a) ? 1 : 0) || (needs(a) ? 0 : 1) - (needs(b) ? 0 : 1) || String(b.entry_date).localeCompare(String(a.entry_date)));
-  $("list").innerHTML = list.length ? list.map(e => {
-    const toClient = needsClient(e);
-    return `
-    <div class="ev">
-      <div class="ph" ${hasImg(e, "image") ? `data-zoom="${esc(e.id)}"` : ""}>${e.image ? `<img src="${esc(e.image)}" alt="">` : hasImg(e, "image") ? lazyImg(e, "image", "") : `<span class="muted">${e.image_path ? "الصورة اتنقلت لسيرفر الشركة" : e.type === "leave" ? "الإجازة مالهاش صورة" : e.image_missing ? "الصورة مش لاقيها على Drive" : "مفيش صورة"}</span>`}</div>
-      ${hasImg(e, "image2") ? `<div style="display:flex;border-top:1px solid #e5e5e5;">${MAHDAR.filter(f => hasImg(e, f)).map((f, i) => `<div class="ph" style="height:120px;flex:1;${i ? "border-right:1px solid #e5e5e5;" : ""}" data-zoom2="${esc(e.id)}" data-f="${f}" title="المحضر المختوم ${i + 1}">${e[f] ? `<img src="${esc(e[f])}" alt="المحضر">` : lazyImg(e, f, "المحضر")}</div>`).join("")}</div>` : e.sick_kind === "injury" && e.source === "supervisor" ? `<div class="warn" style="margin:6px 12px 0;">مفيش صورة المحضر</div>` : ""}
-      <div class="bd">
-        <div class="nm">${esc(e.name)}</div>
-        <div class="pills"><span class="pill t-${cls(e.type)}">${tyTxt(e)}${e.kind ? " " + (KINDS[e.kind] || "") : ""}</span><span class="pill s-${cls(e.status)}">${stTxt(e)}</span><span class="pill g">${GROUP_AR[groupOf(e)]}</span><span class="muted">${SRC[e.source] || ""}</span></div>
-        <dl>
-          <dt>الكود</dt><dd>${esc(e.code)}${e.nid ? ` — <span dir="ltr">${esc(e.nid)}</span>` : ""}</dd>
-          <dt>المكان</dt><dd>${esc([placeOf(e), e.job].filter(Boolean).join(" — "))}</dd>
-          ${e.type === "resign" ? `<dt>السبب</dt><dd>${esc(e.reason || "—")}</dd><dt>من تاريخ</dt><dd>${esc(dTxt(e.entry_date))} (يوم التسجيل)${isDis(e) && e.status === "pending" ? ` — <b>لو آخر يوم اشتغله غير كده، عدّله من «تعديل» قبل الاعتماد</b>` : ""}</dd>`
-            : `<dt>من</dt><dd>${esc(dTxt(e.from))} لحد ${esc(dTxt(e.to))} — ${esc(cnt(e.days, "يوم"))}${e.approved_days != null && +e.approved_days < +e.days ? ` — <b>العميل اعتمد ${esc(e.approved_days)}</b>` : ""}</dd>`}
-          ${isInj(e) ? injuryHtml(e) : ""}
-          ${e.type === "sick" && (e.cause || e.hospital) ? `<dt>السبب</dt><dd>${esc(e.cause || "—")}</dd><dt>المستشفى</dt><dd>${esc(e.hospital || "—")}</dd>` : ""}
-          <dt>اتسجل</dt><dd${byTitle(e)}>${esc(dTxt(e.entry_date))} — ${esc(byTxt(e))}</dd>
-          ${e.original && (e.edited || e.client) ? `<dt>الأصل</dt><dd>${esc(e.original.type ? tyTxt({ type: e.original.type, leave_kind: e.leave_kind }) : "")} ${esc(dTxt(e.original.from || e.original.entry_date))}${e.original.to ? " → " + esc(dTxt(e.original.to)) : ""}</dd>` : ""}
-          ${e.hr_ok_email ? `<dt>HR تيما</dt><dd>وافق — ${esc(e.hr_ok_email)} ${esc(tsTxt(e.hr_ok_at))}</dd>` : ""}
-          ${e.status === "client_wait" ? `<dt>العميل</dt><dd>${e.sent_at ? `اتبعتت ${esc(tsTxt(e.sent_at))} — مستني الرد` : "لسه مااتصدّرتش في ملف للعميل"}</dd>` : ""}
-          ${e.client ? `<dt>العميل</dt><dd>${CDEC[e.client.decision] || ""}${e.client.decision === "modified" ? ` (${esc(dTxt(e.client.from))} → ${esc(dTxt(e.client.to))})` : ""}${e.client.note ? ` — ${esc(e.client.note)}` : ""}</dd>` : ""}
-          ${e.decided_email && !e.client ? `<dt>القرار</dt><dd>${esc(e.decided_email)}${e.note ? ` — ${esc(e.note)}` : ""}</dd>` : e.note ? `<dt>ملاحظة</dt><dd>${esc(e.note)}</dd>` : ""}
-        </dl>
-        ${e.changed ? `<div class="warn">السطر اتعدل في الشيت بعد القرار — راجعه${changedHtml(e)}<div style="margin-top:4px;">«اعتماد» أو «رفض» بيتطبق على البيانات الجديدة دي.</div></div>` : ""}
-        ${recNote(e) ? `<div class="warn" style="white-space:pre-line;">${esc(recNote(e))}</div>` : ""}
-        ${e.deleted_in_sheet ? `<div class="warn">السطر اتمسح من الشيت</div>` : ""}
-      </div>
-      ${EDIT === e.id ? `<div class="ft edit" style="flex-direction:column;align-items:stretch;background:#fffdf5">
-        <label class="f">النوع<select data-et><option value="sick" ${e.type === "sick" ? "selected" : ""}>مرضي</option><option value="leave" ${e.type === "leave" ? "selected" : ""}>إجازة</option><option value="resign" ${e.type === "resign" ? "selected" : ""}>${e.leave_kind === "dismiss" ? "فصل" : "استقالة"}</option></select></label>
-        <label class="f">نوع الإجازة (لو إجازة)<select data-ek><option value="annual" ${e.kind !== "unpaid" ? "selected" : ""}>ج — إجازة (ليه رصيد)</option><option value="unpaid" ${e.kind === "unpaid" ? "selected" : ""}>خ — بدون أجر (ملوش رصيد)</option></select></label>
-        <div class="row"><label class="f">من (أو تاريخ ${e.leave_kind === "dismiss" ? "الفصل" : "الاستقالة"})<input type="date" data-ef value="${esc(e.type === "resign" ? e.entry_date : (e.from || (isInj(e) && prevInjury(e) ? dayAfter(prevInjury(e).to || prevInjury(e).from) : "")))}"></label>
-        <label class="f">لحد<input type="date" data-eto value="${esc(e.to || "")}"></label></div>
-        <div data-esick${e.type === "sick" ? "" : ' class="hidden"'}><span class="muted" style="font-size:12px;">لو مرضي:</span>${sickFields({ ...e, type: "sick" })}</div>
-        <input aria-label="سبب التعديل" placeholder="سبب التعديل" data-note="${esc(e.id)}">
-        <div class="row"><button class="btn ok small" data-esave="${esc(e.id)}">احفظ و${toClient ? "ابعت للعميل" : "اعتمد"}</button><button class="btn sec small" data-ecancel="1">إلغاء</button></div></div>` : ""}
-      ${CEDIT === e.id ? `<div class="ft edit" style="flex-direction:column;align-items:stretch;background:#f4f8fd">
-        <b style="font-size:13px;">العميل وافق بمدة تانية</b>
-        <div class="row"><label class="f">من<input type="date" data-cf value="${esc(e.from)}"></label><label class="f">لحد<input type="date" data-cto value="${esc(e.to)}"></label></div>
-        <input aria-label="ملاحظة العميل (اختياري)" placeholder="ملاحظة العميل (اختياري)" data-cnote="${esc(e.id)}">
-        <div class="row"><button class="btn ok small" data-csave="${esc(e.id)}">سجّل</button><button class="btn sec small" data-ccancel="1">إلغاء</button></div></div>` : ""}
-      ${VIEW || EDIT === e.id || CEDIT === e.id ? "" : `<div class="ft">${e.status === "pending" || e.changed
-        ? `${kindSel(e)}${sickFields(e)}<input aria-label="ملاحظة (إجبارية لو هترفض)" placeholder="ملاحظة (إجبارية لو هترفض)" data-note="${esc(e.id)}" style="flex:1;min-width:120px;"><button class="btn ok small" data-ap="${esc(e.id)}">${toClient && e.type !== "resign" ? "موافقة ← للعميل" : "اعتماد"}</button><button class="btn sec small" data-ed="${esc(e.id)}">تعديل</button><button class="btn danger small" data-rj="${esc(e.id)}">رفض</button>`
-        : e.status === "client_wait" && e.type === "sick"
-        ? `<input aria-label="ملاحظة العميل (اختياري)" placeholder="ملاحظة العميل (اختياري)" data-note="${esc(e.id)}" style="flex:1;min-width:110px;"><label class="f" style="flex-direction:row;align-items:center;gap:4px;">الأيام المعتمدة<input type="number" min="0" max="${esc(e.days)}" value="${esc(e.days)}" data-sa="${esc(e.id)}" style="width:64px;padding:4px 6px;"></label><button class="btn ok small" data-sok="${esc(e.id)}">سجّل رد العميل</button><button class="btn danger small" data-back="${esc(e.id)}">رجّعها لتيما</button>`
-        : e.status === "client_wait"
-        ? `<input aria-label="ملاحظة العميل (إجبارية لو رفض)" placeholder="ملاحظة العميل (إجبارية لو رفض)" data-note="${esc(e.id)}" style="flex:1;min-width:120px;"><button class="btn ok small" data-cok="${esc(e.id)}">العميل وافق</button><button class="btn sec small" data-ced="${esc(e.id)}">وافق بمدة تانية</button><button class="btn danger small" data-crj="${esc(e.id)}">العميل رفض</button><button class="btn danger small" data-back="${esc(e.id)}">رجّعها لتيما</button>`
-        : `<button class="btn danger small" data-back="${esc(e.id)}">رجّعها مستنية</button>`}</div>`}
-    </div>`; }).join("") : `<div class="card muted">مفيش حالات.</div>`;
-  hydrateImgs();
+  const back = keepTyped($("list"));
+  $("list").innerHTML = list.length ? list.map(lineHtml).join("") : `<div class="card muted">مفيش حالات.</div>`;
+  back(); hydrateImgs();
 }
 // بيانات المرضي من الكارت: النوع والسبب والمستشفى — السبب والمستشفى لازمين لو الحالة رايحة للعميل
 function readSick(id, ev, root = document) {
@@ -916,6 +972,19 @@ $("list").onchange = e => {
   if (!e.target.matches("[data-et]")) return;
   e.target.closest(".ft")?.querySelector("[data-esick]")?.classList.toggle("hidden", e.target.value !== "sick");
 };
+// خانة لازمة ناقصة: السطر يتفتح والمؤشر يقف على أول واحدة فاضية
+function askIn(id, ...keys) {
+  openLine(id, true);
+  const els = keys.map(k => [...document.querySelectorAll(`#list [data-${k}]`)].find(x => x.dataset[k] === id)).filter(Boolean);
+  (els.find(x => !x.value.trim()) || els[0])?.focus();
+}
+// فتح / قفل السطر في مكانه (من غير رسم القايمة) — الصورة بتتحمّل أول ما تظهر (LAZY_OBS)
+function openLine(id, on) {
+  on ? OPEN_L.add(id) : OPEN_L.delete(id);
+  const b = [...document.querySelectorAll("#list [data-tog]")].find(x => x.dataset.tog === id); if (!b) return;
+  if (on) markSeen(id);
+  b.setAttribute("aria-expanded", on); b.closest(".lv").querySelector(".more").classList.toggle("hidden", !on);
+}
 $("list").onclick = async e => {
   const z = e.target.closest("[data-zoom]");
   const zoomTo = async (id, f) => {
@@ -928,8 +997,9 @@ $("list").onclick = async e => {
   if (z) return zoomTo(z.dataset.zoom, "image");
   const z2 = e.target.closest("[data-zoom2]");
   if (z2) return zoomTo(z2.dataset.zoom2, z2.dataset.f || "image2");
-  if (VIEW) return;   // المشاهد: تكبير الصورة بس
   const ds = e.target.dataset;
+  if (ds.tog) return openLine(ds.tog, !OPEN_L.has(ds.tog));
+  if (VIEW) return;   // المشاهد: فتح التفاصيل وتكبير الصورة بس
   if (ds.ed) { EDIT = ds.ed; CEDIT = null; return render(); }
   if (ds.ced) { CEDIT = ds.ced; EDIT = null; return render(); }
   if (ds.ecancel || ds.ccancel) { EDIT = null; CEDIT = null; return render(); }
@@ -948,6 +1018,7 @@ $("list").onclick = async e => {
     if (ev.changed && ev.changed_data) Object.entries(chgOf(ev)).forEach(([k, v]) => { if (!(k in extra)) extra[k] = v; });
     if (type === "sick") {   // حقول المرضي من صندوق التعديل (هو أول واحد في الصفحة)
       const sf = readSick(id, { ...ev, ...extra }, box); if (sf.err) return show($("msg"), "err", sf.err);
+      const see = mustSee(ev); if (see) return show($("msg"), "err", see);
       Object.assign(extra, sf.v);
     } else Object.assign(extra, { sick_kind: null, cause: null, hospital: null });
     const [upd, msg] = hrOk(ev, extra);
@@ -965,6 +1036,7 @@ $("list").onclick = async e => {
   if (ds.sok) {
     const a = numOf(document.querySelector(`[data-sa="${id}"]`)?.value);
     if (a == null || Number.isNaN(a) || a > +ev.days) return show($("msg"), "err", `الأيام المعتمدة لازم من 0 لحد ${ev.days}.`);
+    if (a === 0 && !note) { askIn(id, "note"); return show($("msg"), "err", `0 يوم يعني العميل رفض مرضي ${ev.name} كله — اكتب سبب الرفض في الخانة اللي اتفتحت تحت اسمه، ودوس تاني.`); }
     if (a < +ev.days && !(await ask(`العميل اعتمد ${cnt(a, "يوم")} بس من ${ev.days} لـ ${ev.name}؟ ${a === 0 ? "كل الأيام" : "الباقي"} هتبقى خ.`, { ok: "سجّل", danger: true }))) return;
     return save(ev, sickClientUpd(ev, a, null, note), a >= +ev.days ? "اتسجل إن العميل اعتمدها كاملة." : a === 0 ? "اتسجل إن العميل رفضها — أيامها هتبقى خ." : `اتسجل إن العميل اعتمد ${a} من ${ev.days} — الباقي خ.`);
   }
@@ -974,9 +1046,11 @@ $("list").onclick = async e => {
     return save(ev, { status: "pending", decided_by: null, decided_email: null, decided_at: null, hr_ok_by: null, hr_ok_email: null, hr_ok_at: null, client: null, approved_days: null, client_limit: null }, "رجعت «مستني HR تيما».");
   }
   if (ds.cok) return save(ev, clientUpd(ev, "approved", ev.from, ev.to, note), "اتسجل إن العميل وافق.");
-  if (ds.crj) { if (!note) return show($("msg"), "err", `اكتب سبب رفض العميل لـ ${ev.name} في خانة الملاحظة الأول.`); if (!(await ask(`تسجل إن العميل رفض ${ev.name}؟`, { ok: "العميل رفض", danger: true }))) return; return save(ev, clientUpd(ev, "rejected", "", "", note), "اتسجل إن العميل رفض."); }
+  if (ds.crj) { if (!note) { askIn(id, "note"); return show($("msg"), "err", `اكتب سبب رفض العميل لـ ${ev.name} في الخانة اللي اتفتحت تحت اسمه، ودوس تاني.`); } if (!(await ask(`تسجل إن العميل رفض ${ev.name}؟`, { ok: "العميل رفض", danger: true }))) return; return save(ev, clientUpd(ev, "rejected", "", "", note), "اتسجل إن العميل رفض."); }
   if (ds.rj) {
-    if (!note) return show($("msg"), "err", `اكتب سبب الرفض لـ ${ev.name} في خانة الملاحظة الأول — السبب إجباري.`);
+    if (!note) {
+      askIn(id, "note"); return show($("msg"), "err", `اكتب سبب رفض ${ev.name} في الخانة اللي اتفتحت تحت اسمه، ودوس «رفض» تاني.`);
+    }
     if (!(await ask(`ترفض ${ev.name} — ${tyTxt(ev)}؟\nالسبب: ${note}${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "ارفض", danger: true }))) return;
     const upd = { status: "rejected", note, decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(), changed: false };
     if (ev.changed && ev.changed_data) Object.assign(upd, chgOf(ev));   // القرار على آخر نسخة في الشيت
@@ -992,7 +1066,8 @@ $("list").onclick = async e => {
     return show($("msg"), "err", `الإجازة والمرضي للأساسي بس في بيبسي وشيبسي والإمداد — ${ev.name} مش أساسي في ${ev.site}. ارفضها واكتب السبب.`);
   if (["leave", "sick"].includes(extra.type || ev.type)) { const cm = await clashMsg(ev, id, extra.from || ev.from, extra.to || ev.to); if (cm) return show($("msg"), "err", cm); }
   if ((extra.type || ev.type) === "sick") {
-    const sf = readSick(id, { ...ev, ...extra }); if (sf.err) return show($("msg"), "err", sf.err);
+    const sf = readSick(id, { ...ev, ...extra }); if (sf.err) { askIn(id, "cause", "hosp"); return show($("msg"), "err", sf.err); }
+    const see = mustSee(ev); if (see) return show($("msg"), "err", see);
     Object.assign(extra, sf.v);
   }
   if ((extra.type || ev.type) === "leave") {
