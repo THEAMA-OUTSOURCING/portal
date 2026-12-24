@@ -1,5 +1,5 @@
 // Service Worker بسيط: الصفحات من النت الأول (عشان التحديثات توصل على طول)، ولو النت فاصل من النسخة المحفوظة.
-const CACHE = "theama-v76";   // v76: الحالات والإكسيل (قرار فوق قرار، «لحد» المش مفهومة، رفع HR الفروع، الرفع الكبير، وعامل بيقع من شيت الحضور)
+const CACHE = "theama-v77";   // v77: حالات الحضور بتتنضّف قبل التقارير وملف البصمة (entries.js)
 // بيتحمّل مقدماً: صفحة البوابة (اللي العامل بيفتحها) وملفاتها بس. باقي الصفحات (الحضور، التقارير...) بتتحفظ لوحدها
 // أول ما حساب إدارة أو مشرف يفتحها (الـ fetch تحت بيحفظ أي ملف اتحمّل) — عشان موبايل العامل مايحمّلش صفحات الإدارة.
 const PAGES = ["./", "./index.html", "./page-index.js", "./boot.js", "./sw-reg.js", "./shared.js", "./sites.js", "./plan.js", "./notify.js", "./sentry.js", "./vendor/sentry-loader.js", "./vendor/tabler-subset.css", "./vendor/tabler-subset.woff2", "./manifest.json", "./logo.jpg", "./icon-192.png", "./icon-512.png"];

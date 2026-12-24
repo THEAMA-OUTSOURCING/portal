@@ -3,6 +3,7 @@ import { dTxt, cnt, overPlan, db, auth, actorEmail, ATT_SITES, XL_SITES, JC_DOC,
 import { and, or } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { printOrder, withPlanSecs } from './sheet.js?v=20261213a';
 import { sitesOf, sitePeriod, groupsOf, STOP_SITES } from './sites.js?v=20261209a';
+import { cleanEntries } from './entries.js?v=20261224a';
 import { sitePlan, siteSections } from './plan.js?v=20261213a';
 import { loadXlsx } from './xlsx-lazy.js?v=20261201a';
 import { jobLabel } from './xl-attendance.js?v=20261209a';
@@ -235,6 +236,7 @@ async function fetchDays(from, to, site) {
     const sites = site && site !== "*" ? [site] : S.sites;
     (await Promise.all(sites.map(s => siteDays(s, from, to)))).flat().forEach(d => docs.push({ id: d.id, ...d.data() }));
   }
+  docs.forEach(d => { d.entries = cleanEntries(d.entries); });
   return docs;
 }
 function period() {
@@ -907,7 +909,7 @@ async function approveBlock(d) {
   try {
     const s = await getDoc(doc(db, "att_days", d.id));
     if (!s.exists()) return "اليوم مش موجود — دوس «اعرض» تاني.";
-    x = { id: s.id, ...s.data() };
+    x = { id: s.id, ...s.data() }; x.entries = cleanEntries(x.entries);
   } catch (e) { return "مقدرتش أقرا اليوم — اتأكد من النت وجرّب تاني."; }
   if (verOf(x) !== verOf(d)) return "اليوم اتعدّل بعد ما القايمة اتعرضت — دوس «اعرض» تاني وراجعه قبل الاعتماد.";
   let plan;

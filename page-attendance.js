@@ -3,6 +3,7 @@ import { dTxt, cnt, db, auth, actorEmail, ATT_SITES, SUP_SITES, fetchPlanBase, p
 import { openPrintView, openOrderEditor, printOrder, secsForJob, secOptions, withPlanSecs } from './sheet.js?v=20261213a';
 import { sitePlan, siteSections, withFixed } from './plan.js?v=20261213a';   // المطلوب (شيت الاحتياج أو المخطط الثابت) وأقسامه
 import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح + الإلغاء (الخطوة 6)
+import { cleanEntries } from './entries.js?v=20261224a';
 
 
 const $ = id => document.getElementById(id);
@@ -156,6 +157,7 @@ async function openDay() {
   S.unsubDay = onSnapshot(doc(db, "att_days", S.site + "__" + S.date), { includeMetadataChanges: true }, snap => {
     if (snap.metadata?.hasPendingWrites) { show($("day-state"), "warn", "لسه بيتبعت للسيرفر… ماتقفلش الصفحة. لو النت مقطوع، اليوم لسه ماتسجلش."); return; }
     S.day = snap.exists() ? snap.data() : null;
+    if (S.day?.entries) S.day.entries = cleanEntries(S.day.entries);   // حالة مش مفهومة كانت بتوقف الصفحة: بتبان «من غير حالة» وتتصلح بالتأكيد
     if (S.day) {
       // اللي المستخدم ده غيّره بإيده بس بيفضل، والباقي من آخر نسخة على السيرفر — كان بيفضل قديم ويتكتب فوق تعديل غيره
       const mineRep = {}, mineCh = {}; S.mine.forEach(c => { if (S.rep[c]) mineRep[c] = S.rep[c]; if (c in S.choice) mineCh[c] = S.choice[c]; });
