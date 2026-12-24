@@ -45,6 +45,9 @@ details.fold>summary::-webkit-details-marker{display:none;}
 details.fold>summary::before{content:"◂";font-size:12px;color:#6b6b6b;transition:transform .15s;}
 details.fold[open]>summary::before{transform:rotate(-90deg);}
 details.fold>summary h2{margin:0;} details.fold[open]>summary{margin-bottom:10px;}
+.im{border:1px solid #e5e5e5;border-radius:10px;padding:9px 12px;margin-top:8px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;}
+.im .t{flex:1 1 260px;min-width:0;overflow-wrap:anywhere;} .im .b{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.im-ready{background:#eaf3de;color:#3b6d11;} .im-wait{background:#eef4fb;color:#185fa5;} .im-bad{background:#fcebeb;color:#a32d2d;}
 details.why{margin-bottom:8px;} details.why>summary{cursor:pointer;color:#185fa5;font-size:13px;width:max-content;}
 details.why>p{margin-top:6px;}
 .center{max-width:380px;margin:50px auto;}
@@ -160,10 +163,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 
     <!-- ===== تحديث التأمين (الأدمن و HR) ===== -->
     <div class="card hidden" id="ins-card">
-      <details class="fold" data-fold="ins"><summary><h2>تحديث التأمين</h2></summary>
+      <details class="fold" data-fold="ins"><summary><h2>تحديث التأمين</h2><span class="pill im-ready hidden" id="im-n"></span></summary>
       <details class="why"><summary>الشرح</summary><p class="muted">نزّل الشيت (فاضي، أو «كشف المطلوب» متملي بالعمال اللي محتاجين إضافة / حذف)، املاه بعد ما الحركة تتسجل
         (مكتب التأمينات للاجتماعي، وإيميل ميتلايف للصحي)، وارفعه. هتشوف المقارنة قبل الحفظ، وبعد الحفظ السجل بيتحدّث خلال ثواني:
-        حالة التأمين والرقم التأميني / الـ CRT والتواريخ، و«المطلوب» بيتشال منه. كل حركة بتتسجل في تاريخ العامل باسمك.</p></details>
+        حالة التأمين والرقم التأميني / الـ CRT والتواريخ، و«المطلوب» بيتشال منه. كل حركة بتتسجل في تاريخ العامل باسمك.<br>
+        «طلبات ميتلايف من الإيميل»: السيرفر بيقرا الطلب والرد لوحده كل ربع ساعة ويرفع الكارنيهات. لما الرد يوصل دوس «راجع واحفظ»، ومفيش حاجة بتتسجل قبلها.</p></details>
       <div class="row" style="margin-bottom:8px;">
         <b style="min-width:110px;">اجتماعي</b>
         <a class="btn sec small" href="templates/social-insurance.xlsx" download="تأمين اجتماعي - دخول وخروج.xlsx">الشيت فاضي</a>
@@ -175,6 +179,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
         <a class="btn sec small" href="templates/health-insurance.xlsx" download="تأمين صحي - إضافة وحذف.xlsx">الشيت فاضي</a>
         <button class="btn sec small" data-need="health">كشف المطلوب (إضافة / حذف)</button>
         <label class="btn small" style="display:inline-flex;align-items:center;">رفع الشيت<input type="file" accept=".xlsx,.xls" data-up="health" class="hidden"></label>
+      </div>
+      <div id="im-box" class="hidden" style="margin-top:14px;">
+        <div class="row" style="align-items:baseline;gap:8px;"><h3 style="font-size:14px;font-weight:600;">طلبات ميتلايف من الإيميل</h3><span class="muted" id="im-at" style="font-size:12px;"></span></div>
+        <div id="im-list"></div>
       </div>
       <div class="msg" id="ins-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
       <div id="ins-prev" class="hidden" style="margin-top:10px;">
@@ -202,7 +210,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="wm" class="hidden"><div class="box" id="wm-box"></div></div>
 
-<script type="module" src="page-sijil.js?v=20261223a"></script>
+<script type="module" src="page-sijil.js?v=20261224a"></script>
 <script src="sw-reg.js"></script>
 </body>
 </html>

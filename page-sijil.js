@@ -1,5 +1,5 @@
 // page-sijil.js — سكريبت صفحة sijil.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, db, auth, enDigits, actorEmail, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, serverTimestamp, onAuthStateChanged, canOpen, SUP_SITES } from './shared.js?v=20261126a';
+import { dTxt, db, auth, enDigits, actorEmail, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, serverTimestamp, onAuthStateChanged, canOpen, ask, SUP_SITES } from './shared.js?v=20261126a';
 import * as FORCE from './force.js?v=20261206a';   // طلبات القوة (الخطوة 6)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
@@ -152,7 +152,7 @@ $("q").addEventListener("input", () => { if ($("q").value.trim()) { TILE = null;
 ["f-co", "f-site", "f-ty"].forEach(id => $(id).addEventListener("input", () => render()));
 ["f-st", "f-soc", "f-hl"].forEach(id => $(id).addEventListener("change", () => { TILE = null; render(); }));
 $("more").onclick = () => { SHOW += PAGE; render(true); };
-$("refresh").onclick = () => load(true);   // ب5: «تحديث» = السجل كله من جديد
+$("refresh").onclick = () => { load(true); loadMails(); };   // ب5: «تحديث» = السجل كله من جديد
 
 // ===== كارت العامل (بيقرا السجل كامل بتاريخه — قراية واحدة) =====
 const HK = { hire: "تعيين", leave: "خروج", change: "تغيير", insurance: "تأمين" };
@@ -269,7 +269,7 @@ document.querySelectorAll("[data-need]").forEach(b => b.onclick = () => {
 // رفع الشيت ← مقارنة بالسجل
 document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () => {
   const f = inp.files[0], k = inp.dataset.up, T = INS_TXT[k]; inp.value = ""; if (!f) return;
-  $("ins-prev").classList.add("hidden"); INS.rows = []; INS.kind = k;
+  $("ins-prev").classList.add("hidden"); INS.rows = []; INS.kind = k; INS.mail = null;
   try {
     const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array", cellDates: true });
     const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
@@ -278,18 +278,30 @@ document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () =>
     const H = aoa[hi].map(v => String(v).trim()), at = n => H.indexOf(n);
     const iN = at("الرقم القومي"), iM = at("الحركة"), iD = at("التاريخ"), iNo = at(k === "social" ? "الرقم التأميني" : "CRT"), iW = at("الأجر التأميني"), iNote = at("ملاحظات"), iC = at("الكود");
     if (iD < 0 || iNo < 0) return show($("ins-msg"), "err", `الشيت ده مش شيت ${k === "social" ? "الاجتماعي" : "الصحي"} — ناقص عمود «التاريخ» أو «${T.num}».`);
-    const byNid = new Map();
-    for (const r of S.all.values()) { const n = String(r.nid || ""); if (!n) continue; const o = byNid.get(n); if (!o || (o.status !== "شغال" && r.status === "شغال")) byNid.set(n, r); }
-    const out = [], seen = new Map();
+    const items = [];
     aoa.slice(hi + 1).forEach((row, j) => {
       const line = hi + j + 2, nid = enDigits(String(row[iN] ?? "")).replace(/\D/g, "");
       if (!nid && !String(row[iM] || "").trim()) return;
       if (String(row[iN]).trim() === "إجباري") return;   // سطر الإرشاد
       const mvTxt = String(row[iM] || "").trim(), move = mvTxt === T.in ? "in" : mvTxt === T.out ? "out" : "";
       const date = isoOf(row[iD]), num = enDigits(String(row[iNo] ?? "")).trim().replace(/\.0$/, "");
-      const w = byNid.get(nid);
-      const x = { line, nid, move, mvTxt, date, num, wage: iW >= 0 ? +enDigits(String(row[iW] || "")).replace(/[^\d.]/g, "") || null : null,
-        note: iNote >= 0 ? String(row[iNote] || "").trim().slice(0, 300) : "", code: iC >= 0 ? String(row[iC] || "").trim() : "", w, err: "", warn: "", same: false };
+      items.push({ line, nid, move, mvTxt, date, num, wage: iW >= 0 ? +enDigits(String(row[iW] || "")).replace(/[^\d.]/g, "") || null : null,
+        note: iNote >= 0 ? String(row[iNote] || "").trim().slice(0, 300) : "", code: iC >= 0 ? String(row[iC] || "").trim() : "" });
+    });
+    insPreview(k, items);
+  } catch (err) { show($("ins-msg"), "err", "مش قادر أقرا الملف: " + err.message); }
+});
+// المقارنة بالسجل: من الشيت أو من طلب ميتلايف اللي السيرفر قراه من الإيميل (mail)
+function insPreview(k, items, mail = null) {
+  const T = INS_TXT[k];
+  INS.kind = k; INS.mail = mail;
+  {
+    const byNid = new Map();
+    for (const r of S.all.values()) { const n = String(r.nid || ""); if (!n) continue; const o = byNid.get(n); if (!o || (o.status !== "شغال" && r.status === "شغال")) byNid.set(n, r); }
+    const out = [], seen = new Map();
+    items.forEach(it => {
+      const { nid, move, date, num } = it, w = byNid.get(nid);
+      const x = { wage: null, note: "", code: "", info: "", ...it, w, err: "", warn: "", same: false };
       if (nid.length !== 14) x.err = "الرقم القومي مش 14 رقم";
       else if (!w) x.err = "مش في السجل (يمكن مشي من زمان — قايمة الأكواد)";
       else if (!move) x.err = `الحركة لازم «${T.in}» أو «${T.out}»`;
@@ -297,15 +309,20 @@ document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () =>
       else if (move === "in" && !num && !(k === "social" ? w.s.no : w.h.crt)) x.err = T.num + " ناقص";
       else if (!canDecide(w)) x.err = "مش من فروعك";
       else if (!insBranchOk(w)) x.err = w.site ? `موقعه «${w.site}» مالوش حركات تأمين على البوابة لسه` : "مالوش موقع في السجل — مش هيتحفظ لحد ما موقعه يتسجل";
+      if (!x.err && it.hold) x.err = it.hold;
+      // حذف قديم لعامل اتضاف تاني بعده: مايتسجلش فوق الإضافة الجديدة
+      if (!x.err && mail && move === "out" && w.h.state === "مؤمن" && w.h.since > date) x.err = "اتضاف تاني من " + dTxt(w.h.since) + " بعد الحذف ده";
       if (w && !x.err) {
+        if (it.cert && w.h.crt && it.cert !== w.h.crt) x.warn = `الشهادة في الطلب ${it.cert} وفي السجل ${w.h.crt}`;
+        const add = t => { x.warn = (x.warn ? x.warn + "، " : "") + t; };
         const st = k === "social" ? w.s : w.h;
         if (move === "in" && st.state === "مؤمن" && (!num || num === (k === "social" ? st.no : st.crt)) && st.since === date) x.same = true;
         if (move === "out" && ["خرج", "تم الخروج"].includes(st.state) && (k === "social" ? st.out : st.deleted) === date) x.same = true;
-        if (k === "health" && move === "in" && !w.h.eligible) x.warn = "مش مستحق صحي (" + (w.type || "") + (w.group ? " — " + w.group : "") + ")";
-        if (k === "social" && move === "in" && !BASIC(w)) x.warn = "نوعه " + w.type + " (مش مستحق اجتماعي)";
-        if (move === "in" && w.status !== "شغال") x.warn = "مسجل «مشى» في السجل";
-        if (move === "out" && w.status === "شغال") x.warn = (x.warn ? x.warn + "، " : "") + "لسه شغال في السجل";
-        if (x.code && ![w.code, w.portal_code].includes(x.code)) x.warn = (x.warn ? x.warn + "، " : "") + `الكود في الشيت ${x.code} وفي السجل ${w.code}`;
+        if (k === "health" && move === "in" && !w.h.eligible) add("مش مستحق صحي (" + (w.type || "") + (w.group ? " — " + w.group : "") + ")");
+        if (k === "social" && move === "in" && !BASIC(w)) add("نوعه " + w.type + " (مش مستحق اجتماعي)");
+        if (move === "in" && w.status !== "شغال") add("مسجل «مشى» في السجل");
+        if (move === "out" && w.status === "شغال") add("لسه شغال في السجل");
+        if (x.code && ![w.code, w.portal_code].includes(x.code)) add(`الكود في الشيت ${x.code} وفي السجل ${w.code}`);
         // نفس العامل أكتر من سطر: الأحدث بس
         const prev = seen.get(w.id);
         if (prev && prev.date > date) { x.err = "فيه سطر أحدث لنفس العامل"; }
@@ -321,34 +338,87 @@ document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () =>
       const st = x.w ? (k === "social" ? socTxt(x.w) : hlTxt(x.w)) : "";
       const res = x.err ? `<span class="st-no">${esc(x.err)}</span>` : x.same ? `<span class="st-na">مفيش تغيير</span>`
         : `<span class="st-ok">${x.move === "in" ? "هيتسجل مؤمن" : k === "social" ? "هيتسجل خرج" : "هيتسجل اتحذف"}</span>${x.warn ? `<div class="warn">${esc(x.warn)}</div>` : ""}`;
+      const info = x.info ? `<div class="muted">${esc(x.info)}</div>` : "";
       return `<tr><td>${esc(x.w?.code || x.code || "")}</td><td>${esc(x.w?.name || "")}</td><td dir="ltr" style="text-align:right">${esc(x.nid)}</td><td>${esc(x.w?.site || "")}</td>
-        <td>${esc(x.mvTxt)}</td><td dir="ltr" style="text-align:right">${esc(dTxt(x.date))}</td><td dir="ltr" style="text-align:right">${esc(x.num)}</td><td>${esc(st)}</td><td style="white-space:normal;min-width:170px;">${res}</td></tr>`;
+        <td>${esc(x.mvTxt)}</td><td dir="ltr" style="text-align:right">${esc(dTxt(x.date))}</td><td dir="ltr" style="text-align:right">${esc(x.num)}</td><td>${esc(st)}</td><td style="white-space:normal;min-width:170px;">${res}${info}</td></tr>`;
     }).join("");
-    $("ins-prev").classList.remove("hidden"); $("ins-save").disabled = !ok.length;
+    const view = mail && !["ready", "unclear"].includes(mail.status);   // لسه مستني رد ميتلايف: عرض بس
+    $("ins-prev").classList.remove("hidden"); $("ins-save").classList.toggle("hidden", !!view);
+    $("ins-save").textContent = mail && !ok.length ? "قفل الطلب" : "احفظ في السجل"; $("ins-save").disabled = !ok.length && !mail;
     show($("ins-msg"), bad.length ? "err" : warn.length ? "info" : "ok",
-      `${fmt(out.length)} سطر: هيتحفظ ${fmt(ok.length)} (${T.in} ${fmt(nIn)}، ${T.out} ${fmt(nOut)})` + (same.length ? ` — ${fmt(same.length)} مفيش تغيير` : "")
+      (mail ? mailName(mail) + (view ? " — لسه مستني رد ميتلايف، فده عرض بس.\n" : "\n") : "") + `${fmt(out.length)} سطر: ${view ? "سليم" : "هيتحفظ"} ${fmt(ok.length)} (${T.in} ${fmt(nIn)}، ${T.out} ${fmt(nOut)})` + (same.length ? ` — ${fmt(same.length)} مفيش تغيير` : "")
       + (warn.length ? `\nفيه ${fmt(warn.length)} عليهم تنبيه (اتأكد منهم — هيتحفظوا).` : "") + (bad.length ? `\n${fmt(bad.length)} سطر فيهم مشكلة ومش هيتحفظوا (فوق بالأحمر).` : ""));
-  } catch (err) { show($("ins-msg"), "err", "مش قادر أقرا الملف: " + err.message); }
-});
-$("ins-cancel").onclick = () => { INS.rows = []; $("ins-prev").classList.add("hidden"); $("ins-msg").className = "msg"; };
+  }
+}
+$("ins-cancel").onclick = () => { INS.rows = []; INS.mail = null; $("ins-prev").classList.add("hidden"); $("ins-msg").className = "msg"; };
 $("ins-save").onclick = async () => {
-  const k = INS.kind, ok = INS.rows.filter(x => !x.err && !x.same); if (!ok.length) return;
+  const k = INS.kind, mail = INS.mail, ok = INS.rows.filter(x => !x.err && !x.same), bad = INS.rows.filter(x => x.err).length;
+  if (!ok.length && !mail) return;
   $("ins-save").disabled = true;
   const u = auth.currentUser; let n = 0;
   try {
-    for (let i = 0; i < ok.length; i += 400) {
+    for (let i = 0; i < Math.max(ok.length, 1); i += 400) {
       const b = writeBatch(db);
       ok.slice(i, i + 400).forEach(x => {
         const w = x.w;
         b.set(doc(collection(db, "worker_events")), FORCE.insuranceEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()), { branch: insBranch(w), site: w.site,
           code: w.id, name: w.name, nid: x.nid, ins: k, move: x.move, date: x.date, num: x.num, wage: x.wage, note: x.note }));
       });
+      // الطلب بيتقفل مع آخر دفعة: يا الاتنين يتحفظوا يا ولا واحد
+      if (mail && i + 400 >= ok.length) b.update(doc(db, "ins_mail", mail.id), mailClose("done", ok.length));
       await b.commit(); n += Math.min(400, ok.length - i);
     }
-    show($("ins-msg"), "ok", `اتبعت ${fmt(n)} حركة — السجل هيتحدّث خلال ثواني، ودوس «تحديث» تحت عشان تشوفها.`);
-    INS.rows = []; $("ins-prev").classList.add("hidden");
+    show($("ins-msg"), "ok", (n || !mail ? `اتبعت ${fmt(n)} حركة — السجل هيتحدّث خلال ثواني، ودوس «تحديث» تحت عشان تشوفها.` : "مفيش جديد يتسجل، والطلب اتقفل.")
+      + (mail && bad ? `\n${fmt(bad)} ماتسجلوش من الطلب ده (كانوا بالأحمر).` : ""));
+    INS.rows = []; INS.mail = null; $("ins-prev").classList.add("hidden");
+    if (mail) loadMails();
   } catch (err) { show($("ins-msg"), "err", `اتحفظ ${fmt(n)} ووقف: ` + (err.code === "permission-denied" ? "مش مسموح (يمكن فيه عامل مش من فروعك)." : err.message)); }
   $("ins-save").disabled = false;
+};
+
+// ===================== طلبات ميتلايف من الإيميل (24-12) =====================
+// السيرفر (insurance_mail.py) بيقرا إيميلات ميتلايف ويكتب كل طلب في ins_mail. هنا المراجعة، والحفظ من نفس طريق الشيت
+const IM = { rows: [] };
+const mailName = m => (m.kind === "in" ? "إضافة " : m.kind === "out" ? "حذف " : "") + (m.ref || (m.kind ? "" : m.subject) || "").trim();
+const mailClose = (status, saved) => ({ status, saved, closed_by: auth.currentUser.uid, closed_email: actorEmail(auth.currentUser), closed_at: serverTimestamp() });
+const IM_ST = { ready: ["im-ready", "جاهز للمراجعة"], sent: ["im-wait", "مستني رد ميتلايف"], unclear: ["im-bad", "رد ميتلايف مش واضح"], orphan: ["im-bad", "محتاج يتعمل بالإيد"], error: ["im-bad", "ماتقراش"] };
+const dOf = t => dTxt(t?.toDate?.() || t);
+async function loadMails() {
+  if (S.role !== "admin") return;
+  try {
+    const [q, s] = await Promise.all([getDocs(query(collection(db, "ins_mail"), where("status", "in", Object.keys(IM_ST)))), getDoc(doc(db, "admin_tasks_status", "ins_mail"))]);
+    IM.rows = q.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.status === "ready" ? 0 : 1) - (b.status === "ready" ? 0 : 1) || (b.sent_at?.toMillis?.() || 0) - (a.sent_at?.toMillis?.() || 0));
+    const st = s.exists() ? s.data() : null;
+    if (!st && !IM.rows.length) return $("im-box").classList.add("hidden");   // السيرفر لسه ماشتغلش بالنسخة دي
+    $("im-at").innerHTML = st?.error ? `<span class="st-no">${esc(st.error)}</span>` : st?.ok_at ? "آخر فحص للإيميل " + esc(dTxt(st.ok_at.toDate(), { time: true })) : "";
+  } catch (e) { $("im-at").innerHTML = `<span class="st-no">مش قادر أقرا الطلبات: ${esc(e.code === "permission-denied" ? "مش مسموح للحساب ده" : e.message)}</span>`; }
+  $("im-box").classList.remove("hidden");
+  const need = IM.rows.filter(m => m.status !== "sent").length;
+  $("im-n").classList.toggle("hidden", !need); $("im-n").textContent = `${fmt(need)} من ميتلايف`;
+  $("im-list").innerHTML = IM.rows.map(m => {
+    const [c, t] = IM_ST[m.status], bits = [];
+    if (m.kind) bits.push(`${fmt(m.n)} اسم`, "اتبعت " + dOf(m.sent_at));
+    if (m.status === "ready") bits.push(m.kind === "in" ? `وصل ${fmt(m.cards || 0)} كارنيه (اترفع ${fmt(m.cards_up || 0)})` : "ميتلايف نفذته " + dOf(m.reply?.at) + (m.moved ? ` (${fmt(m.moved)} بتاريخ مختلف)` : ""));
+    const warn = [m.note, m.bad_rows ? `${fmt(m.bad_rows)} سطر في الشيت رقمهم القومي مش مظبوط` : "", m.extra?.length ? `شهادات في الرد ومش في الطلب: ${m.extra.slice(0, 20).join("، ")}` : ""].filter(Boolean);
+    return `<div class="im" data-im="${esc(m.id)}"><div class="t"><b>${esc(mailName(m))}</b> <span class="pill ${c}">${t}</span><div class="muted">${esc(bits.join(" — "))}</div>${warn.map(x => `<div class="warn">${esc(x)}</div>`).join("")}</div>
+      <div class="b">${m.kind ? `<button class="btn small ${m.status === "sent" ? "sec" : "ok"}" data-im-go>${m.status === "sent" ? "شوف الأسماء" : "راجع واحفظ"}</button>` : ""}${m.status !== "ready" ? `<button class="btn small sec" data-im-close>قفل</button>` : ""}</div></div>`;
+  }).join("") || `<p class="muted">مفيش طلبات مستنية.</p>`;
+}
+$("im-list").onclick = async e => {
+  const m = IM.rows.find(x => x.id === e.target.closest("[data-im]")?.dataset.im); if (!m) return;
+  if (e.target.closest("[data-im-go]")) {
+    const T = INS_TXT.health;
+    await load(false);   // اللي اتغيّر في السجل من ساعة ما الصفحة اتفتحت
+    if (!S.all.size) return show($("ins-msg"), "err", "السجل ماتحمّلش — دوس «تحديث» الأول.");
+    insPreview("health", (m.rows || []).map((r, i) => ({ line: i + 1, nid: r.nid, move: m.kind, mvTxt: T[m.kind], date: r.date, num: m.kind === "in" ? r.cert : "", cert: r.cert,
+      note: `ميتلايف ${m.ref || ""}`.trim(), hold: m.kind === "in" && m.status === "ready" && !r.card ? "كارنيهه لسه ماجاش" : "",
+      info: r.asked ? `طلبنا ${dTxt(r.asked)}، وميتلايف حذفته من آخر استخدام للكارنيه` : r.card_note ? "الكارنيه: " + r.card_note : "" })), m);
+    $("ins-msg").scrollIntoView({ block: "start", behavior: "smooth" });
+  } else if (e.target.closest("[data-im-close]")) {
+    if (!await ask(`قفل «${mailName(m)}» من غير ما يتسجل حاجة في السجل؟`, { ok: "اقفله", danger: true })) return;
+    try { const b = writeBatch(db); b.update(doc(db, "ins_mail", m.id), mailClose("closed", 0)); await b.commit(); loadMails(); }
+    catch (err) { show($("ins-msg"), "err", "ماتقفلش: " + (err.code === "permission-denied" ? "مش مسموح، أو الطلب حالته اتغيرت — دوس «تحديث»." : err.message)); }
+  }
 };
 
 // ===== الدخول =====
@@ -365,5 +435,5 @@ onAuthStateChanged(auth, async user => {
   if (S.scoped) $("scope-note").textContent = "حسابك ليه الفروع دي بس: " + S.scoped.join("، ") + ".";
   $("who").textContent = S.role === "admin" ? "ادمن" : user.email; $("app").classList.remove("hidden");
   $("ins-card").classList.toggle("hidden", !["admin", "hr"].includes(S.role));
-  load(false);
+  load(false); loadMails();
 });
