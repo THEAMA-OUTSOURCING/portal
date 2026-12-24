@@ -1286,9 +1286,18 @@ function initBlacklist() {
     $("bl-list").innerHTML = rows.length ? rows.map(x => `<tr><td>${esc(x.name)}</td><td style="direction:ltr;text-align:right">${esc(x.nid)}</td><td>${esc(x.reason)}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td><td class="muted">${esc(x.by_email || "")}</td><td>${canBL ? `<button class="btn danger small" data-blrm="${esc(x.nid)}">شيل</button>` : ""}</td></tr>`).join("")
       : `<tr><td colspan="5" class="muted">مفيش.</td></tr>`;
   }, () => {});
+  // اللي اتشالوا من القايمة (24-12): مين شالهم وإمتى وليه — الأحدث فوق
+  onSnapshot(collection(db, "blacklist_log"), snap => {
+    const rows = snap.docs.flatMap(d => { const x = d.data(); return [x, ...(x.old || []).map(o => ({ ...o, nid: x.nid }))]; }).sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0));
+    $("bl-gone").classList.toggle("hidden", !rows.length);
+    $("bl-gone").querySelector("summary").textContent = `اللي اتشالوا من القايمة (${rows.length})`;
+    $("bl-gone").querySelector("tbody").innerHTML = rows.map(x => `<tr><td>${esc(x.name)}</td><td style="direction:ltr;text-align:right">${esc(x.nid)}</td><td>${esc(x.reason)}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td><td>${esc(x.why)}</td><td class="muted">${esc(x.by_email)}${x.at?.toDate ? `<div>${dTxt(x.at.toDate(), { time: true })}</div>` : ""}</td></tr>`).join("");
+  }, () => {});
   $("bl-add").onclick = async () => {
     const nid = enDigits($("bl-nid").value).replace(/\D/g, ""), name = $("bl-name").value.trim(), u = auth.currentUser;
     if (nid.length !== 14) return show($("bl-msg"), "err", "الرقم القومي لازم 14 رقم.");
+    // موجود أصلاً: مانكتبش فوق السبب ومين ضافه
+    try { if ((await getDoc(doc(db, "blacklist", nid))).exists()) return show($("bl-msg"), "err", "الرقم ده في البلاك ليست أصلاً."); } catch (e) {}
     if (!await ask(`إضافة ${name || nid} للبلاك ليست؟`, { ok: "ضيفه", danger: true })) return;
     try {
       // الاتنين مع بعض: يا يتحفظوا الاتنين يا ولا واحد (عشان ميبقاش فيه عامل ممنوع ومش ظاهر في القايمة)
@@ -1300,8 +1309,23 @@ function initBlacklist() {
     } catch (e) { show($("bl-msg"), "err", "ماتضافش: " + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message)); }
   };
   $("bl-list").onclick = async e => {
-    const nid = e.target.dataset.blrm; if (!nid || !await ask("تشيله من البلاك ليست؟", { ok: "شيله" })) return;
-    try { const b = writeBatch(db); b.delete(doc(db, "blacklist", nid)); b.delete(doc(db, "blacklist_info", nid)); await b.commit(); } catch (er) { show($("bl-msg"), "err", er.message); }
+    const nid = e.target.dataset.blrm; if (!nid) return;
+    const u = auth.currentUser;
+    try {
+      const [info, log] = await Promise.all([getDoc(doc(db, "blacklist_info", nid)), getDoc(doc(db, "blacklist_log", nid))]);
+      if (!info.exists()) return show($("bl-msg"), "info", "اتشال من القايمة قبل كده.");
+      const x = info.data(), why = (await askText(`هتشيل ${x.name || nid} من البلاك ليست (${x.reason}). اتشال ليه؟`, { ok: "شيله", danger: true, required: true }) || "").trim();
+      if (!why) return;
+      if (why.length < 3) return show($("bl-msg"), "err", "ماتشالش: اكتب السبب.");
+      // الشيل وسطر السجل مع بعض: القواعد بترفض الشيل من غيره
+      let old = [];
+      if (log.exists()) { const { old: before = [], nid: _n, ...last } = log.data(); old = [...before, last]; }
+      const b = writeBatch(db);
+      b.set(doc(db, "blacklist_log", nid), { nid, name: x.name ?? "", reason: x.reason ?? "", note: x.note ?? "", added_email: x.by_email ?? "", added_at: x.at ?? null,
+        why: why.slice(0, 300), by: u.uid, by_email: actorEmail(u), at: serverTimestamp(), old });
+      b.delete(doc(db, "blacklist", nid)); b.delete(doc(db, "blacklist_info", nid));
+      await b.commit(); show($("bl-msg"), "ok", `${x.name || nid} اتشال من البلاك ليست.`);
+    } catch (er) { show($("bl-msg"), "err", "ماتشالش: " + (er.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : er.message)); }
   };
 }
 function renderRem() {
