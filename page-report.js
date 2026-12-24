@@ -309,6 +309,8 @@ async function applySharqiaEvents(list, from, to) {
     // المستني العميل الأول، والمعتمد بعده عشان يكسب لو الاتنين على نفس اليوم
     const ev = await evDocs(from);
     evs = ev.client_wait.concat(ev.approved);
+    // الاستقالة الأول (محمود 24-12): بعد تاريخ الخروج المرضي بيطلع برمزه، والإجازة بتفضل «س» — كان بيكسب اللي رقم حالته أكبر، يعني بالصدفة
+    evs = evs.filter(e => e.type === "resign").concat(evs.filter(e => e.type !== "resign"));
   } catch (e) {
     // 22-12: كان بيكمّل من غيرها — المرضي والإجازات بيطلعوا «غ» والإكسيل بينزل عادي. دلوقتي التقرير بيقف
     if (e?.code !== "unavailable") try { window.Sentry?.captureMessage?.("report: hr_events " + (e?.code || e?.message), "error"); } catch (x) {}
@@ -334,8 +336,10 @@ async function applySharqiaEvents(list, from, to) {
     if (e.type === "resign") {
       if (!e.entry_date || e.entry_date > to) continue;
       // returned_on = رجع الشغل من يوم كذا (السيرفر بيكتبه لما الـ HR يعتمد رجوعه): من بعدها غيابه «غ» عادي مش «س» (محمود 22-12)
-      for (const r of rs) { r.resigned = e.entry_date;
-        for (const d of Object.keys(r.cells)) if (d >= e.entry_date && !(e.returned_on && d >= e.returned_on) && !r.cells[d].p) r.cells[d] = { v: "س", p: 0, l: true, app: true, ev: (e.leave_kind === "dismiss" ? "فصل من " : "استقالة من ") + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") }; }
+      const out = d => d >= e.entry_date && !(e.returned_on && d >= e.returned_on);
+      const sCell = () => ({ v: "س", p: 0, l: true, app: true, ev: (e.leave_kind === "dismiss" ? "فصل من " : "استقالة من ") + dTxt(e.entry_date) + (e.reason ? " — " + e.reason : "") });
+      for (const r of rs) { r.resigned = e.entry_date; (r.exits = r.exits || []).push({ out, sCell });
+        for (const d of Object.keys(r.cells)) if (out(d) && !r.cells[d].p) r.cells[d] = sCell(); }
       continue;
     }
     if (!e.from) continue;
@@ -351,6 +355,8 @@ async function applySharqiaEvents(list, from, to) {
       if (k < from || k > to) continue;
       const r = pick(rs, k), c = r.cells[k];
       if (c?.p) { c.conf = lbl + (wait ? " مستني اعتماد العميل" : ok ? " معتمد" : " مش معتمد من العميل") + " والشيت بيقول حاضر"; continue; }
+      const ex = e.type !== "sick" && r.exits?.find(x => x.out(k));   // إجازة بعد الخروج: «س»
+      if (ex) { if (!c) r.cells[k] = ex.sCell(); continue; }
       r.cells[k] = wait
         ? { v: code + "؟", p: 0, w: true, app: true, ev: `في انتظار اعتماد ${e.type === "sick" ? "المرضي" : "الإجازة"} من العميل ${dTxt(e.from)} → ${dTxt(e.to)}` }
         : ok ? { v: code, p: 0, l: true, app: true, ev: lbl + ` معتمد ${dTxt(e.from)} → ${dTxt(e.to)}` + (nOk < Infinity ? ` (العميل اعتمد ${nOk} من ${e.days})` : "") }
