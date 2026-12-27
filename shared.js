@@ -10,6 +10,8 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'https://www.gst
 import { ATT_SITES, SUP_SITES, TIME_SITES, REST_SUB_SITES, sitesOf, sitesStale, applySites, sitesTried } from './sites.js?v=20261209a';
 export { Timestamp, addDoc, collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 export { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+// للأجهزة المعتمدة بس (device.js): بتتاخد وقت الحاجة، عشان باقي الصفحات ماتعتمدش عليها
+export const signInWithCustomToken = async (a, t) => (await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js')).signInWithCustomToken(a, t);
 
 // ===== Firebase =====
 export const firebaseConfig = {
@@ -710,6 +712,7 @@ export async function reauth() {
     try {
       await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, pw));
       await u.getIdToken(true);   // توكن جديد بوقت الدخول الجديد قبل القراية
+      await adminDevice();   // كتابة الباسورد بتعمل جلسة جديدة — الجهاز المعتمد بيرجّع علامته عليها
       return true;
     } catch (err) {
       const c = err.code || "", wrong = /wrong-password|invalid-credential|invalid-login/.test(c);
@@ -888,6 +891,18 @@ const LOGIN_ERR = {
 };
 export async function staffLogin(email, pass) {
   await signInWithEmailAndPassword(auth, String(email || "").trim(), pass);
+  adminDevice(true);   // من غير انتظار: الدخول مايتأخرش
+}
+// أجهزة الأدمن المعتمدة (محمود 27-12 — المرحلة 1، من غير منع): بعد كل مرة الباسورد يتكتب، الجهاز بيثبت نفسه للسيرفر (device.js).
+// tellNew = يقول رقم الجهاز لو لسه مستني الاعتماد. مابترميش خطأ أبداً
+export async function adminDevice(tellNew = false) {
+  try {
+    if (((await auth.currentUser?.getIdTokenResult())?.claims || {}).role !== "admin") return { state: "none" };
+    const r = await (await import('./device.js?v=20261227a')).deviceLogin();
+    if (r.state === "fail") console.warn("admin device:", r.message);
+    if (tellNew && r.state === "pending") await tell(`الجهاز ده لسه مش معتمد لحساب الأدمن.\nرقمه: ${r.code}\n\nاعتمده من جهاز معتمد: «الاحتياج» ← «الحسابات» ← «أجهزة الأدمن»، أو من السيرفر.\nالبوابة شغالة عادي لحد ما المنع يبدأ.`);
+    return r;
+  } catch (e) { console.warn("admin device:", e?.message || e); return { state: "fail" }; }
 }
 // الخروج: نسخة السجل من المتصفح بتتمسح الأول (حتى لو الخروج اتأخر أو النت فاصل)، وبعدين الصفحة بتتحمّل من جديد
 export function staffLogout() {

@@ -1,5 +1,5 @@
 // page-plan.js — سكريبت صفحة plan.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen } from './shared.js?v=20261126a';
+import { dTxt, db, auth, actorEmail, ATT_SITES, SUP_SITES, isBasic, JC_DOC, fetchPlanBase, planBySite, enDigits, nameParts, ask, askText, tell, ensureFresh, typeOk, typeErr, typeSelect, jobOk, jobOptions, wireStaffLogin, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp, onSnapshot, Timestamp, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, canOpen, adminDevice } from './shared.js?v=20261126a';
 import { bellStaff, bellLabel, sendPersonal } from './notify.js?v=20261126a';
 import { CHIPSY_SITE_PLAN } from './xl-attendance.js?v=20261209a';
 import { planDetail, planLines, planSections } from './plan.js?v=20261213a';
@@ -80,7 +80,7 @@ onAuthStateChanged(auth, async user => {
   $("app").classList.remove("hidden");
   openUrlTab();
   await loadAll();
-  if (role === "admin") { await loadAdminConfig(); initAccounts(); loadJobCodes(); }
+  if (role === "admin") { await loadAdminConfig(); initAccounts(); initDevices().catch(e => console.warn("devices:", e)); loadJobCodes(); }
   initWorkers();
   initCoded();
   initBlacklist();
@@ -810,6 +810,46 @@ function initAccounts() {
     if (ok) hide($("ac-server")); else show($("ac-server"), "warn", "السيرفر واقف — الطلبات هتستنى لحد ما يشتغل.");
   });
 }
+// ===== أجهزة الأدمن (محمود 27-12) — المرحلة 1: تسجيل واعتماد، من غير منع =====
+const DEV = { rows: [], me: null, last: null };
+const DEV_ST = { active: ["c-k", "معتمد"], pending: ["c-s", "مستني الاعتماد"], revoked: ["muted", "ملغي"] };
+async function initDevices() {
+  DEV.me = await (await import('./device.js?v=20261227a')).thisDevice();
+  onSnapshot(collection(db, "admin_devices"), snap => {
+    const o = { pending: 0, active: 1, revoked: 2 };
+    DEV.rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => o[a.status] - o[b.status] || (b.created_at?.seconds || 0) - (a.created_at?.seconds || 0));
+    renderDevices();
+  }, err => show($("dv-msg"), "warn", "مش قادر أقرا قايمة الأجهزة: " + (err.code === "permission-denied" ? "القواعد الجديدة لسه ماتنشرتش." : err.message)));
+}
+function renderDevices() {
+  const mine = DEV.rows.find(r => r.id === DEV.me?.id), at = t => t?.toDate ? dTxt(t, { time: true }) : "—";
+  $("dv-me").textContent = !mine ? "الجهاز ده لسه مش متسجل." : mine.status === "active" ? `الجهاز ده معتمد (${mine.code}).` : mine.status === "revoked" ? `الجهاز ده ملغي (${mine.code}).` : `الجهاز ده مستني الاعتماد — رقمه ${mine.code}.`;
+  $("dv-reg").classList.toggle("hidden", !!mine);
+  $("dv-list").innerHTML = DEV.rows.length ? DEV.rows.map(r => {
+    const [c, t] = DEV_ST[r.status] || ["muted", r.status];
+    return `<tr><td dir="ltr" style="text-align:right"><b>${esc(r.code)}</b></td><td>${esc(r.label)}${r.id === DEV.me?.id ? ' <span class="muted">(الجهاز ده)</span>' : ""}</td><td><span class="${c}">${esc(t)}</span></td><td>${esc(at(r.created_at))}</td><td>${esc(at(r.last_login))}</td>
+      <td class="row" style="gap:4px;">${r.status !== "active" ? `<button class="btn small" data-dv-ok="${esc(r.id)}">اعتماد</button>` : ""}${r.status !== "revoked" ? `<button class="btn sec small" data-dv-no="${esc(r.id)}">إلغاء</button>` : ""}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="muted">مفيش أجهزة متسجلة لسه.</td></tr>`;
+}
+async function deviceTask(type, id) {
+  const r = DEV.rows.find(x => x.id === id), name = r ? `${r.label} (${r.code})` : "", msg = $("dv-msg");
+  if (!r || !await ask(type === "device_approve" ? `اعتماد ${name} لحساب الأدمن؟\nاتأكد إن الرقم ${r.code} هو نفسه اللي ظاهر على الجهاز.` : `إلغاء ${name}؟${id === DEV.me?.id ? "\nده الجهاز اللي انت عليه دلوقتي." : ""}`, { ok: type === "device_approve" ? "اعتماد" : "إلغاء الجهاز", cancel: "رجوع", danger: type !== "device_approve" })) return;
+  if (!await confirmMe(msg)) return;
+  if (DEV.last?.state !== "active") return show(msg, "err", DEV.last?.state === "fail" ? "السيرفر مردّش — جرّب تاني كمان شوية." : "الاعتماد والإلغاء من جهاز معتمد بس. أول جهاز بيتعتمد من السيرفر.");
+  show(msg, "info", "جاري إرسال الطلب للسيرفر...");
+  try {
+    const x = await waitTask(await createTask(type, { code: id }), 60000);
+    show(msg, x.status === "done" ? "ok" : x.status === "timeout" ? "warn" : "err", x.status === "timeout" ? "السيرفر مردّش لسه — القايمة هتتحدّث أول ما ينفّذ." : x.message);
+  } catch (e) { show(msg, "err", "الطلب مااتبعتش: " + (e.code === "permission-denied" ? "مش مسموح من الجهاز ده." : e.message)); }
+}
+$("dv-reg").addEventListener("click", async () => {
+  if (!await confirmMe($("dv-msg"))) return;
+  DEV.me = await (await import('./device.js?v=20261227a')).thisDevice();
+  const s = DEV.last?.state; renderDevices();
+  if (s === "fail" || s === "none") show($("dv-msg"), "err", "الجهاز ماتسجلش: " + (DEV.last.message || "جرّب تاني")); else hide($("dv-msg"));
+});
+$("dv-list").addEventListener("click", e => { const t = e.target; if (t.dataset.dvOk) deviceTask("device_approve", t.dataset.dvOk); else if (t.dataset.dvNo) deviceTask("device_revoke", t.dataset.dvNo); });
+
 // الشرقية وسويفل: فروع للـ HR والمحاسب بس (محمود 22-12). مشرف الشرقية = الحساب المشترك من غير مواقع، وسويفل مالهاش مشرف
 const OFFICE_ONLY = ["الشرقية للدخان", "كابتن سائق سويفل"], OFFICE_ROLES = ["hr", "accountant"];
 const siteAr = s => s === "كابتن سائق سويفل" ? "سويفل" : s;
@@ -870,18 +910,22 @@ async function saveAccount() {
 }
 // إنشاء حساب أو تغيير دوره أو باسورده: باسورد الأدمن بيتكتب تانى قبل كل طلب (جلسة مفتوحة أو مسروقة لوحدها ماتكفيش).
 // والـ Rules بتتأكد إن الباسورد اتكتب من دقايق (auth_time) — فالطلب مايتبعتش من غير الخطوة دى.
-async function confirmMe() {
+async function confirmMe(box = $("ac-msg")) {
   const u = auth.currentUser;
-  if (!u) { show($("ac-msg"), "err", "انتهت الجلسة — ادخل تانى."); return false; }
-  const pw = await askText("اكتب باسورد حسابك للتأكيد قبل تعديل الحسابات:", { input: "password", ok: "تأكيد" });
+  if (!u) { show(box, "err", "انتهت الجلسة — ادخل تانى."); return false; }
+  const pw = await askText(box.id === "dv-msg" ? "اكتب باسورد حسابك للتأكيد:" : "اكتب باسورد حسابك للتأكيد قبل تعديل الحسابات:", { input: "password", ok: "تأكيد" });
   if (!pw) return false;
+  show(box, "info", "بتأكد من الباسورد والجهاز…");
   try {
     await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, pw));
     await u.getIdToken(true);   // توكن جديد بوقت الدخول الجديد قبل ما الطلب يتبعت
+    // الجهاز بيثبت نفسه من جديد. بنستناه بس لو معتمد أو لو الطلب نفسه عن الأجهزة — غيره حفظ الحسابات مايستناش
+    const dev = adminDevice();
+    if (box.id === "dv-msg" || DEV.rows.some(r => r.id === DEV.me?.id && r.status === "active")) DEV.last = await dev;
     return true;
   } catch (err) {
     const c = err.code || "";
-    show($("ac-msg"), "err", /wrong-password|invalid-credential|invalid-login/.test(c) ? "الباسورد غلط — الطلب مااتبعتش."
+    show(box, "err", /wrong-password|invalid-credential|invalid-login/.test(c) ? "الباسورد غلط — الطلب مااتبعتش."
       : c === "auth/too-many-requests" ? "محاولات كتير — استنى شوية وجرّب تانى." : "ماقدرتش أتأكد من الباسورد: " + err.message);
     return false;
   }

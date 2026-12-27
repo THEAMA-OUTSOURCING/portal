@@ -454,6 +454,13 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
         <div class="tbl"><table><thead><tr><th>الإيميل</th><th>الاسم</th><th>الدور</th><th>المواقع</th><th>الحالة</th><th></th></tr></thead><tbody id="ac-list"></tbody></table></div>
         <p class="muted" id="ac-updated" style="margin-top:8px;"></p>
       </div>
+      <div class="card" id="dv-card">
+        <h2>أجهزة الأدمن</h2>
+        <details class="why" style="margin-bottom:8px;"><summary>الشرح</summary><p class="muted">كل متصفح بيدخل بحساب الأدمن بيتسجل هنا برقم من 6 أرقام، ويستنى الاعتماد. اعتمد الأجهزة بتاعتك بس، وبعد ما الرقم يطابق اللي ظاهر على الجهاز نفسه. مسح بيانات المتصفح = جهاز جديد. دلوقتي القايمة للتسجيل بس، والأجهزة اللي مش معتمدة لسه بتدخل عادي لحد ما المنع يبدأ.</p></details>
+        <div class="row" style="align-items:center;margin-bottom:8px;"><b id="dv-me">بشوف الجهاز ده…</b><button class="btn small hidden" id="dv-reg">سجّل الجهاز ده</button></div>
+        <div class="msg" id="dv-msg" role="status" aria-live="polite"></div>
+        <div class="tbl"><table><thead><tr><th>الرقم</th><th>الجهاز</th><th>الحالة</th><th>اتسجل</th><th>آخر دخول</th><th></th></tr></thead><tbody id="dv-list"></tbody></table></div>
+      </div>
     </section>
 
     <!-- الإعدادات -->
@@ -500,6 +507,6 @@ input:focus,select:focus{border-color:#a61b12;background:#fff;}
   </div>
 </div>
 
-<script type="module" src="page-plan.js?v=20261224a"></script>
+<script type="module" src="page-plan.js?v=20261227a"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // page-index.js — سكريبت صفحة index.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, serverNow, serverClock, db, auth, actorEmail, ask, tell, askText, SUP_SITES, freshRead, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, onSnapshot, serverTimestamp, writeBatch, Timestamp, signInWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword } from './shared.js?v=20261126a';
+import { dTxt, serverNow, serverClock, db, auth, actorEmail, ask, tell, askText, SUP_SITES, freshRead, esc, collection, getDocs, addDoc, doc, query, where, setDoc, getDoc, onSnapshot, serverTimestamp, writeBatch, Timestamp, signInWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword, adminDevice } from './shared.js?v=20261126a';
 
 
 let loggedUser = null;
@@ -90,6 +90,7 @@ async function checkAdminPass(){
   ADMIN_BUSY = true;
   try{
     await signInWithEmailAndPassword(auth, email, p);
+    adminDevice(true);   // الأدمن: الجهاز بيثبت نفسه للسيرفر (من غير انتظار)
     // إظهار لوحة الرفع بيتم تلقائياً من onAuthStateChanged
   }catch(e){
     // نفس رسايل الدخول في باقى الصفحات (LOGIN_ERR في shared.js) — كانت «غلط» لأى سبب حتى لو النت واقع (ب4)
