@@ -82,6 +82,7 @@ const socTxt = r => socOk(r) ? "مؤمن" : socNA(r) ? "مش مستحق" : (r.s.
 const hlTxt = r => hlOk(r) ? (hlNA(r) ? "مؤمن (مش مستحق)" : "مؤمن") : hlNA(r) ? "مش مستحق" : (r.h.state === "تم الخروج" ? "اتحذف" : "مش مؤمن");
 const cls = t => /^مؤمن$/.test(t) ? "st-ok" : /مش مستحق/.test(t) ? "st-na" : "st-no";
 const active = r => r.status === "شغال";
+const blank = v => !String(v ?? "").trim();
 
 // التقارير السريعة: اسم + شرط + الفلاتر اللي بتتحط
 const TILES = [
@@ -95,19 +96,52 @@ const TILES = [
   { t: "مشى ولسه مؤمن (محتاج حذف)", f: r => !active(r) && (socOk(r) || hlOk(r)), set: { st: "مشى", soc: "", hl: "", any: true } },
   { t: "مشى ولسه مؤمن اجتماعي", f: r => !active(r) && socOk(r), set: { st: "مشى", soc: "مؤمن", hl: "" } },
   { t: "مشى ولسه مؤمن صحي", f: r => !active(r) && hlOk(r), set: { st: "مشى", soc: "", hl: "مؤمن" } },
+  { t: "مؤمن صحي وشغال ومالوش كارنيه", key: "nocard", f: r => active(r) && hlOk(r) && NC.codes.has(r.id) && !NC.up.has(r.portal_code) && !NC.up.has(r.code), set: { st: "شغال", soc: "", hl: "مؤمن" } },
+  // نفس شروط الكروت التلاتة في التقرير الأسبوعي (weekly_record_gaps)
+  { t: "شغالين من غير تاريخ تعيين", key: "nohire", f: r => active(r) && blank(r.hire_date), set: { st: "شغال", soc: "", hl: "" } },
+  { t: "شغالين من غير رقم تليفون", key: "nophone", f: r => active(r) && blank(r.phone), set: { st: "شغال", soc: "", hl: "" } },
+  { t: "مؤمن اجتماعي من غير رقم تأميني", key: "nosno", f: r => active(r) && socOk(r) && blank(r.s.no), set: { st: "شغال", soc: "مؤمن", hl: "" } },
 ];
+// اللي مالهمش كارنيه: السيرفر بيحسبهم مع التقرير الأسبوعي (daily_report.py — الـ Rules قافلة قايمة الكارنيهات على كل الحسابات)،
+// والصفحة بتشيل منهم اللي كارنيهه اترفع بعد الحساب (card_uploads). التقرير مابيظهرش غير لما القايمة تتقري
+const NC = { codes: new Set(), up: new Set(), at: null, err: "" };
+async function loadNoCard() {
+  if (S.role !== "admin") return;
+  Object.assign(NC, { at: null, err: "" });
+  try {
+    const d = await getDoc(doc(db, "admin_tasks_status", "nocard"));
+    if (!d.exists()) { NC.err = "السيرفر لسه ماحسبش القايمة دي."; return; }
+    const { codes, at } = d.data();
+    const ups = await getDocs(query(collection(db, "card_uploads"), where("at", ">", at)));
+    if (ups.metadata.fromCache) throw new Error("النت مقطوع");   // من غير نت بترجع فاضية من غير خطأ
+    NC.up = new Set(ups.docs.flatMap(u => (u.data().items || []).map(i => String(i.code))));
+    NC.codes = new Set(codes || []); NC.at = at.toDate();
+  } catch (e) { NC.err = "مش قادر أقرا قايمة اللي مالهمش كارنيه: " + (e.code === "permission-denied" ? "مش مسموح للحساب ده." : e.message); }
+}
+// لينك من التقرير الأسبوعي (sijil.html?tab=nocard / nohire / nophone / nosno): بيفتح القايمة دي على طول
+function openUrlTab() {
+  const i = TILES.findIndex(x => x.key && x.key === new URLSearchParams(location.search).get("tab"));
+  if (i < 0) return;
+  if (TILES[i].key === "nocard" && !NC.at) return show($("msg"), "err", NC.err || "القايمة دي مش متاحة للحساب ده.");
+  if (!S.all.size) return;   // السجل نفسه ماتقراش — رسالته ظاهرة
+  if (TILE !== i) pickTile(i);
+  $("count").scrollIntoView({ block: "start" });
+}
 let TILE = null;   // التقرير المختار (لو مختار) — بيتلغي لو حد غيّر فلتر بإيده
 function renderTiles(base) {
-  $("tiles").innerHTML = TILES.map((x, i) => `<div class="tile" data-t="${i}" ${TILE === i ? 'style="border-color:#a61b12"' : ""}><b>${fmt(base.filter(x.f).length)}</b><span>${esc(x.t)}</span></div>`).join("");
+  $("tiles").innerHTML = TILES.map((x, i) => x.key === "nocard" && !NC.at ? "" : `<div class="tile" data-t="${i}" ${TILE === i ? 'style="border-color:#a61b12"' : ""}><b>${fmt(base.filter(x.f).length)}</b><span>${esc(x.t)}</span></div>`).join("");
 }
 $("tiles").onclick = e => {
   const t = e.target.closest("[data-t]"); if (!t) return;
-  const i = +t.dataset.t, x = TILES[i];
+  pickTile(+t.dataset.t);
+};
+function pickTile(i) {
+  const x = TILES[i];
   TILE = TILE === i ? null : i;
   $("f-st").value = x.set.st; $("f-soc").value = ["مؤمن", "no", "مش مستحق", ""].includes(x.set.soc) ? x.set.soc : "";
   $("f-hl").value = ["مؤمن", "no", "na", ""].includes(x.set.hl) ? x.set.hl : "";
   render();
-};
+}
 
 function fillFilters() {
   const rows = [...S.all.values()];
@@ -137,7 +171,7 @@ function render(keep) {
   renderTiles(base);
   rows.sort((a, b) => String(a.company).localeCompare(String(b.company), "ar") || String(a.site).localeCompare(String(b.site), "ar") || String(a.name).localeCompare(String(b.name), "ar"));
   const n = Math.min(SHOW, rows.length);
-  $("count").textContent = `${fmt(rows.length)} عامل` + (TILE != null ? ` — ${TILES[TILE].t}` : "") + (rows.length > n ? ` (ظاهر ${fmt(n)} — التصدير فيه الكل)` : "");
+  $("count").textContent = `${fmt(rows.length)} عامل` + (TILE != null ? ` — ${TILES[TILE].t}` + (TILES[TILE].key === "nocard" && NC.at ? ` (حساب ${dTxt(NC.at)})` : "") : "") + (rows.length > n ? ` (ظاهر ${fmt(n)} — التصدير فيه الكل)` : "");
   $("more").classList.toggle("hidden", rows.length <= n);
   $("more").textContent = `اعرض أكتر (${fmt(Math.min(PAGE, rows.length - n))})`;
   $("list").innerHTML = rows.slice(0, n).map(r => {
@@ -152,7 +186,7 @@ $("q").addEventListener("input", () => { if ($("q").value.trim()) { TILE = null;
 ["f-co", "f-site", "f-ty"].forEach(id => $(id).addEventListener("input", () => render()));
 ["f-st", "f-soc", "f-hl"].forEach(id => $(id).addEventListener("change", () => { TILE = null; render(); }));
 $("more").onclick = () => { SHOW += PAGE; render(true); };
-$("refresh").onclick = () => { load(true); loadMails(); };   // ب5: «تحديث» = السجل كله من جديد
+$("refresh").onclick = () => { Promise.all([load(true), loadNoCard()]).then(() => render()); loadMails(); };   // ب5: «تحديث» = السجل كله من جديد
 
 // ===== كارت العامل (بيقرا السجل كامل بتاريخه — قراية واحدة) =====
 const HK = { hire: "تعيين", leave: "خروج", change: "تغيير", insurance: "تأمين" };
@@ -435,5 +469,7 @@ onAuthStateChanged(auth, async user => {
   if (S.scoped) $("scope-note").textContent = "حسابك ليه الفروع دي بس: " + S.scoped.join("، ") + ".";
   $("who").textContent = S.role === "admin" ? "ادمن" : user.email; $("app").classList.remove("hidden");
   $("ins-card").classList.toggle("hidden", !["admin", "hr"].includes(S.role));
-  load(false); loadMails();
+  loadMails();
+  await Promise.all([load(false), loadNoCard()]);
+  render(); openUrlTab();
 });
