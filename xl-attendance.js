@@ -176,6 +176,8 @@ export function parseChipsy(wb, XLSX) {
 
 // ===== الإمداد: ملف Deployment attendance — شيت لكل شهر، أيام 1..31، بتوعنا وظيفتهم فيها Theama =====
 // الموقع من عمود الموقع في الملف: كود الموقع (client_code) في إعدادات المواقع — AM / OCT / NC / TNT (و MN مش تبعنا)
+// EMDAD_ALT = كود تاني لنفس الموقع: العميل غيّر كود مدينة نصر من NC لـ «Oct 2» من شيت ديسمبر 2026 (نفس العمال، والموقع على البوابة زي ما هو)
+const EMDAD_ALT = { OCT2: "NC" }, EMDAD_NOT_OURS = ["MN"];
 const AR_MONTHS = ["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"];
 export function emdadMonths(wb) { return wb.SheetNames.filter(n => AR_MONTHS.includes(arNorm(n))); }
 export function parseEmdad(wb, XLSX, sheetName, year) {
@@ -191,11 +193,17 @@ export function parseEmdad(wb, XLSX, sheetName, year) {
   if (hi < 0) throw new Error("مش لاقي صف GPID في شيت " + sheetName);
   const H = rows[hi];
   const days = H.map(v => { const n = typeof v === "number" ? v : /^\d{1,2}$/.test(clean(enD(v))) ? Number(clean(enD(v))) : 0; return n >= 1 && n <= 31 ? n : null; });   // رقم اليوم ممكن يبقى مكتوب نص
+  const noSite = {};
   for (const r of rows.slice(hi + 1)) {
     if (!r || r[0] == null || !clean(r[1])) continue;
-    const job = clean(r[2]), loc = clean(r[3]).toUpperCase();
-    const site = siteByCode("emdad", loc);
-    if (!/theama/i.test(job) || !site) { out.ignored++; continue; }  // شركات تانية أو فرع مش تبعنا
+    const job = clean(r[2]), loc = clean(r[3]).toUpperCase().replace(/[\s._-]+/g, "");   // «Oct 2» زي «OCT2»
+    const site = siteByCode("emdad", loc) || siteByCode("emdad", EMDAD_ALT[loc]);
+    if (!/theama/i.test(job)) { out.ignored++; continue; }  // شركات تانية
+    if (!site) {   // عامل تيما وموقعه مش معروف (العميل غيّر الكود): بيظهر بالأحمر في المراجعة، مش بيقع ساكت (28-12)
+      out.ignored++;
+      if (!EMDAD_NOT_OURS.includes(loc) && hasMarks(r, days, "emdad")) { const k = clean(r[3]) || "فاضي"; (noSite[k] = noSite[k] || []).push(clean(r[1])); }
+      continue;
+    }
     const gp = clean(enD(r[0])).replace(/\.0$/, ""), nid = nidOf(gp);
     days.forEach((dn, i) => {
       if (!dn) return;
@@ -207,6 +215,7 @@ export function parseEmdad(wb, XLSX, sheetName, year) {
       P.put(site, d, nid || gp, { name: clean(r[1]), nid, job: job.replace(/\s*theama\s*/i, "").trim() || job, pj: EMDAD_JOB(job), code: gp, ...m });
     });
   }
+  Object.entries(noSite).forEach(([k, n]) => out.lost.push(`موقع «${k}» في الشيت مش معروف للبوابة: ${n.length === 1 ? `${n[0]} حضوره كله مش هيترفع` : `${n.length === 2 ? "عاملين" : n.length + (n.length <= 10 ? " عمال" : " عامل")} من تيما حضورهم كله مش هيترفع (${n.slice(0, 3).join("، ")}${n.length > 3 ? "…" : ""})`}`));
   P.done();
   return out;
 }
