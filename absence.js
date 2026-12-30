@@ -50,6 +50,7 @@ function card(c) {
     c.warn1_at ? pill("s-client_wait", "الإنذار الأول اتطبع " + dTxt(c.warn1_at)) : "",
     c.warn2_at ? pill("s-client_wait", "الإنذار التاني اتطبع " + dTxt(c.warn2_at)) : "",
     c.left_event ? pill("s-done", "اتسجل مشي") : "",
+    c.left_refused && !c.left_event ? pill("s-rejected", (c.left_refused.status === "rejected" ? "طلب الخروج اترفض" : "طلب الخروج اتلغى") + (c.left_refused.why ? ": " + c.left_refused.why : "")) : "",   // 30-12: السيرفر رجّع الحالة
     c.dismissed ? pill("s-rejected", "مش غياب: " + (c.dismissed.reason || "")) : "",
     c.gone ? pill("s-rejected", "الغياب اتصلّح في الحضور") : "",
   ].join("");
@@ -173,5 +174,5 @@ async function dismiss(c) {
   if (!why) return;
   const u = auth.currentUser;
   await updateDoc(doc(db, COLL, c.id), { dismissed: { reason: why.trim().slice(0, 200), by: actorEmail(u), at: serverTimestamp() } });
-  msg("ok", `اتشال ${c.name} من التقرير. لو غاب تاني هيظهر من جديد.`);
+  msg("ok", `اتشال ${c.name} من التقرير. لو غاب 5 أيام كمان بعد ${dTxt(c.end)} هيظهر من جديد.`);
 }

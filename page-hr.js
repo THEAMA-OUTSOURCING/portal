@@ -3,7 +3,7 @@ import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, enDigit
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
 import { insStart } from './ins-review.js?v=20261230a';   // تاب «التأمينات» (استمارات س1 / س6 — 30-12)
-import { absStart } from './absence.js?v=20261222a';   // تاب «الغياب» (تقرير الغياب — 6-12)
+import { absStart } from './absence.js?v=20261230a';   // تاب «الغياب» (تقرير الغياب — 6-12)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; if (el.id === "msg") toast(el, t, x); }
 // رسالة «اعتماد الحالات» مكانها فوق القايمة: لو الـ HR نازل تحت بتظهر كمان في آخر الشاشة
@@ -241,8 +241,22 @@ async function clashMsg(ev, selfId, from, to) {
   return cl.length ? `${ev.name || ev.nid || ev.code} عنده حالة تانية داخلة في نفس الأيام — عدّل التواريخ أو ارفض واحدة منهم الأول:\n` + clashTxt(cl) : "";
 }
 // اللي اتغيّر في الشيت بعد القرار (changed_data): خانات الشيت بس هي اللي بتتنسخ للحالة مع القرار — أي مفتاح تاني بيتساب
-const CHG_KEYS = ["company", "loc", "name", "to", "days", "reason", "sick_kind", "cause", "hospital"];
-const chgOf = ev => Object.fromEntries(Object.entries(ev.changed_data || {}).filter(([k]) => CHG_KEYS.includes(k)));
+// 30-12: «من» وتاريخ الاستقالة والنوع والوظيفة كانوا بيظهروا للـ HR ومابيتنسخوش، فالاعتماد كان بيسيب القديم والعلامة بتتشال.
+const CHG_KEYS = ["company", "loc", "name", "job", "type", "from", "to", "entry_date", "days", "reason", "sick_kind", "cause", "hospital"];
+function chgOf(ev) {
+  if (!ev.changed || !ev.changed_data) return {};
+  const u = Object.fromEntries(Object.entries(ev.changed_data).filter(([k]) => CHG_KEYS.includes(k)));
+  if ("type" in u && !TY[u.type]) delete u.type;   // نوع مش معروف: يفضل القديم
+  const n = { ...ev, ...u }, newType = n.type !== ev.type;
+  if (n.type === "sick") { if (newType || "sick_kind" in u) u.sick_kind = n.sick_kind === "injury" ? "injury" : "sick"; if (newType) u.kind = ""; }
+  else if (newType || "sick_kind" in u) Object.assign(u, { sick_kind: null, cause: null, hospital: null });
+  if (n.type === "resign") { if (newType) Object.assign(u, { from: "", to: "", days: "", kind: "" }); }
+  else if (("from" in u || "to" in u) && !("days" in u) && n.from && n.to >= n.from) u.days = String(workDays(n.from, n.to));
+  if (newType || "sick_kind" in u) u.type_ar = tyTxt({ type: n.type, sick_kind: u.sick_kind, leave_kind: ev.leave_kind });
+  return u;
+}
+// الحالة زي ما هتبقى بعد القرار: خانات الكتابة وصندوق «تعديل» بيتملوا منها
+const nowOf = ev => ({ ...ev, ...chgOf(ev) });
 const kindOf = t => /اصاب|إصاب/.test(t) ? ["sick", "", "injury"] : /مرض/.test(t) ? ["sick", "", "sick"] : /بدون/.test(t) ? ["leave", "unpaid"] : /سنو|عارض|اجاز|إجاز/.test(t) ? ["leave", "annual"] : [null, null];
 // من الضهر مش من نص الليل: ليلة التوقيت الصيفي (آخر جمعة في أبريل) مالهاش 12 بالليل، وكانت بتنقّص آخر يوم
 function workDays(f, t) { let n = 0; for (let d = new Date(f + "T12:00"); d <= new Date(t + "T12:00"); d.setDate(d.getDate() + 1)) if (d.getDay() !== 5) n++; return n; }
@@ -782,11 +796,11 @@ onAuthStateChanged(auth, async user => {
 $("f-st").onchange = loadDecided; $("f-ty").onchange = render; $("f-gr").onchange = render; $("f-q").oninput = render;
 
 // إيه اللي اتغيّر في الشيت بعد القرار: القديم ← الجديد
-const CH_LABEL = { from: "من", to: "لحد", days: "الأيام", reason: "السبب", name: "الاسم", loc: "المكان", company: "الشركة", job: "الوظيفة", type: "النوع", kind: "نوع الإجازة", entry_date: "تاريخ التسجيل" };
+const CH_LABEL = { from: "من", to: "لحد", days: "الأيام", reason: "السبب", name: "الاسم", loc: "المكان", company: "الشركة", job: "الوظيفة", type: "النوع", sick_kind: "نوع المرضي", cause: "سبب الحالة", hospital: "المستشفى", kind: "نوع الإجازة", entry_date: "تاريخ التسجيل" };
 function changedHtml(e) {
   const d = e.changed_data || {};
-  const show1 = (k, v) => k === "type" ? (TY[v] || v) : k === "kind" ? (KINDS[v] || v) : v;
-  const rows = Object.keys(d).filter(k => CH_LABEL[k] && String(d[k] ?? "").length < 120)
+  const show1 = (k, v) => k === "type" ? (TY[v] || v) : k === "kind" ? (KINDS[v] || v) : k === "sick_kind" ? (v === "injury" ? "إصابة عمل" : "مرضى") : ["from", "to", "entry_date"].includes(k) ? dTxt(v) : v;
+  const rows = Object.keys(d).filter(k => CH_LABEL[k] && String(d[k] ?? "").length < 120 && !(k === "sick_kind" && nowOf(e).type !== "sick"))
     .map(k => `<li>${CH_LABEL[k]}: <s>${esc(show1(k, e[k]) || "—")}</s> ← <b>${esc(show1(k, d[k]) || "—")}</b></li>`);
   return rows.length ? `<ul style="margin:4px 18px 0 0;padding:0;">${rows.join("")}</ul>` : "";
 }
@@ -855,13 +869,13 @@ function mustSee(e) {
 const canDecide = e => e.status === "pending" || !!e.changed;
 const btn = (c, k, e, t) => `<button class="btn ${c} small" data-${k}="${esc(e.id)}">${t}</button>`;
 function actHtml(e) {
-  if (canDecide(e)) return kindSel(e) + btn("ok", "ap", e, needsClient(e) && e.type !== "resign" ? "موافقة ← للعميل" : "اعتماد") + btn("sec", "ed", e, "تعديل") + btn("danger", "rj", e, "رفض");
+  if (canDecide(e)) return kindSel(nowOf(e)) + btn("ok", "ap", e, needsClient(nowOf(e)) ? "موافقة ← للعميل" : "اعتماد") + btn("sec", "ed", e, "تعديل") + btn("danger", "rj", e, "رفض");
   if (e.status === "client_wait" && e.type === "sick") return `<label class="sa">الأيام المعتمدة<input type="number" min="0" max="${esc(e.days)}" value="${esc(e.days)}" data-sa="${esc(e.id)}"></label>` + btn("ok", "sok", e, "سجّل رد العميل") + btn("danger", "back", e, "رجّعها لتيما");
   if (e.status === "client_wait") return btn("ok", "cok", e, "العميل وافق") + btn("sec", "ced", e, "وافق بمدة تانية") + btn("danger", "crj", e, "العميل رفض") + btn("danger", "back", e, "رجّعها لتيما");
   return btn("danger", "back", e, "رجّعها مستنية");
 }
 const noteIn = (e, t) => `<input aria-label="${t}" placeholder="${t}" data-note="${esc(e.id)}">`;
-const formHtml = e => canDecide(e) ? sickFields(e) + noteIn(e, "ملاحظة (إجبارية لو هترفض)")
+const formHtml = e => canDecide(e) ? sickFields(nowOf(e)) + noteIn(e, "ملاحظة (إجبارية لو هترفض)")
   : e.status === "client_wait" ? noteIn(e, "ملاحظة العميل (إجبارية لو رفض)") : "";
 function lineHtml(e) {
   const open = OPEN_L.has(e.id), busy = VIEW || EDIT === e.id || CEDIT === e.id, pics = ["image", ...MAHDAR].filter(f => hasImg(e, f)).length;
@@ -881,7 +895,7 @@ function lineHtml(e) {
         ${busy ? "" : formHtml(e)}
         <div class="mb">${e.type !== "leave" || pics || e.image_path || e.image_missing ? `<div class="phs">${phHtml(e)}${mahHtml(e)}</div>` : ""}<div class="bd">${dlHtml(e)}</div></div>
       </div>
-      ${editHtml(e)}${cEditHtml(e)}
+      ${editHtml(nowOf(e))}${cEditHtml(e)}
     </div>`;
 }
 // اللي الـ HR كتبه أو اختاره في القايمة ولسه ماحفظوش (ملاحظة، ج / خ، سبب المرضي…) كان بيتمسح لو زميله قرر في حالة تانية وقتها
@@ -1017,7 +1031,7 @@ $("list").onclick = async e => {
       original: ev.original || { type: ev.type, from: ev.from || "", to: ev.to || "", entry_date: ev.entry_date || "" } };
     if (type === "resign") Object.assign(extra, { entry_date: f, from: "", to: "", days: "", kind: "" });
     else Object.assign(extra, { from: f, to: t, days: String(workDays(f, t)), kind: type === "leave" ? box.querySelector("[data-ek]").value : "" });
-    if (ev.changed && ev.changed_data) Object.entries(chgOf(ev)).forEach(([k, v]) => { if (!(k in extra)) extra[k] = v; });
+    Object.entries(chgOf(ev)).forEach(([k, v]) => { if (!(k in extra)) extra[k] = v; });
     if (type === "sick") {   // حقول المرضي من صندوق التعديل (هو أول واحد في الصفحة)
       const sf = readSick(id, { ...ev, ...extra }, box); if (sf.err) return show($("msg"), "err", sf.err);
       const see = mustSee(ev); if (see) return show($("msg"), "err", see);
@@ -1055,15 +1069,19 @@ $("list").onclick = async e => {
     }
     if (!(await ask(`ترفض ${ev.name} — ${tyTxt(ev)}؟\nالسبب: ${note}${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "ارفض", danger: true }))) return;
     const upd = { status: "rejected", note, decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(), changed: false };
-    if (ev.changed && ev.changed_data) Object.assign(upd, chgOf(ev));   // القرار على آخر نسخة في الشيت
+    Object.assign(upd, chgOf(ev));   // القرار على آخر نسخة في الشيت
     return save(ev, upd, "اترفضت.");
   }
   // من غير تاريخ (مثلاً تجديد إصابة من الشرقية مكتوبش فيه «من» و«لحد») مينفعش يتعتمد — يتعدّل الأول
-  if (["sick", "leave"].includes(ev.type) && !(ev.changed && ev.changed_data) && (!ev.from || !ev.to))
+  const chg = chgOf(ev), nw = { ...ev, ...chg };
+  if (["sick", "leave"].includes(nw.type) && (!nw.from || !nw.to))
     return show($("msg"), "err", `${ev.name}: «من» و«لحد» فاضيين — دوس «تعديل» واكتبهم الأول${isInj(ev) && prevInjury(ev) ? ` (المقترح للامتداد: من ${dTxt(dayAfter(prevInjury(ev).to || prevInjury(ev).from))})` : ""}.`);
   // موافقة HR تيما — الإجازة لازم يتحدد نوعها: ج (ليه رصيد) أو خ (ملوش رصيد)
-  const extra = { note };
-  if (ev.changed && ev.changed_data) Object.assign(extra, chgOf(ev));
+  if (nw.type !== "resign" && nw.to < nw.from) return show($("msg"), "err", `${ev.name}: «لحد» (${dTxt(nw.to)}) قبل «من» (${dTxt(nw.from)}) — صلّح التاريخ من «تعديل».`);
+  if (nw.type === "resign" && !nw.entry_date) return show($("msg"), "err", `${ev.name}: تاريخ الاستقالة فاضي — دوس «تعديل» واكتبه الأول.`);
+  // كانت استقالة واتنفذت، والشيت غيّر نوعها: السجل مش هيرجع لوحده
+  if (isLeft(ev) && nw.type !== "resign" && !(await ask(`الشيت غيّر حالة ${ev.name} من «${tyTxt(ev)}» لـ «${tyTxt(nw)}». تعتمدها؟\n\n${LEFT_NOTE}`, { ok: "اعتمد", danger: true }))) return;
+  const extra = { note, ...chg };
   if (["leave", "sick"].includes(extra.type || ev.type) && !(await basicOk(ev.site, ev.nid, ev.code)))
     return show($("msg"), "err", `الإجازة والمرضي للأساسي بس في بيبسي وشيبسي والإمداد — ${ev.name} مش أساسي في ${ev.site}. ارفضها واكتب السبب.`);
   if (["leave", "sick"].includes(extra.type || ev.type)) { const cm = await clashMsg(ev, id, extra.from || ev.from, extra.to || ev.to); if (cm) return show($("msg"), "err", cm); }
