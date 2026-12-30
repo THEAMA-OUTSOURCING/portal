@@ -102,7 +102,9 @@ export const NAV_PAGES = [
   { href: "upload.html",     label: "رفع حضور إكسيل",       icon: "upload", can: c => c.role === "admin" },
   // العُهد: المشرف (ومشرف الشرقية للدخان) يعلّم، والإقليمي والمكتب يشوفوا
   { href: "custody.html",    label: "العُهد",                icon: "shirt",  can: c => OFFICE.includes(c.role) || c.role === "supervisor" },
-  { href: "index.html",      label: "البوابة",               icon: "home",   can: c => !!c.role && c.role !== "employee" },
+  // موظف التأمينات (29-12): استمارات س1 وس6 بس — مالوش أي صفحة تانية، وindex.html بتحوّله هنا
+  { href: "insurance.html",  label: "استمارات التأمينات",   icon: "check",  can: c => c.role === "insurance" },
+  { href: "index.html",      label: "البوابة",               icon: "home",   can: c => !!c.role && !["employee", "insurance"].includes(c.role) },
 ];
 
 // ===== مين يفتح الصفحة (ت8) =====

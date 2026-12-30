@@ -74,6 +74,10 @@ details.why>p{margin-top:6px;}
 .t-sick{background:#eef4fb;color:#185fa5;} .t-leave{background:#eaf3de;color:#3b6d11;} .t-resign{background:#fcebeb;color:#a32d2d;}
 .s-pending{background:#fff5de;color:#8a5a10;} .s-client_wait{background:#eef4fb;color:#185fa5;} .g{background:#f0efe9;color:#555;} .s-approved{background:#eaf3de;color:#3b6d11;} .s-rejected{background:#f0efe9;color:#666;} .s-returned{background:#eef4fb;color:#185fa5;}
 .warn{background:#fff5de;color:#8a5a10;border-radius:8px;padding:4px 8px;font-size:12px;margin-top:6px;}
+[data-panel] details.fold.card.xp>summary{pointer-events:auto;} [data-panel] details.fold.card.xp>summary::before{display:inline;}
+.ir{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;} @media(max-width:760px){.ir{grid-template-columns:minmax(0,1fr);}}
+.ir-ph{overflow:auto;max-height:70vh;min-height:160px;background:#eceef1;border-radius:12px;display:grid;place-items:center;} .ir-ph img{width:100%;display:block;cursor:zoom-in;align-self:start;} .ir-ph.big{display:block;place-items:start;} .ir-ph.big img{width:230%;max-width:none;cursor:zoom-out;}
+.ir dl{display:grid;align-content:start;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;} .ir dt{color:#6b6b6b;} .ir dd{margin:0;font-weight:600;overflow-wrap:anywhere;}
 #zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9;cursor:zoom-out;}
 #zoom img{max-width:96vw;max-height:96vh;}
 /* ===== تصميم الموبايل الجديد ===== */
@@ -110,18 +114,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#a61b12;backgr
 }
 }
 /* اعتماد الحالات: كل حالة سطر واحد (24-12) */
-#list{gap:6px;} .lv{grid-column:1/-1;} #list .lv{border-radius:14px;}
+:is(#list,#ir-list){gap:6px;} .lv{grid-column:1/-1;} :is(#list,#ir-list) .lv{border-radius:14px;}
 .lv .ln{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.1fr) auto auto;gap:4px 12px;align-items:center;padding:8px 14px;}
-#list .lv .nm{font-size:15px;line-height:1.4;} .lv .ln .muted{font-size:12px;} .lv .dt b{font-size:14px;} .lv .dt{overflow-wrap:anywhere;} .lv .pills{margin-top:2px;}
-#list .lv .ln .ft{padding:0;border:0;justify-content:flex-end;} .lv .ft select{min-height:38px;max-width:150px;}
-.lv .sa{display:flex;align-items:center;gap:6px;font-size:12px;color:#6b6b6b;} #list .lv .sa input{flex:none;width:64px;min-height:38px;padding:4px 6px;}
+:is(#list,#ir-list) .lv .nm{font-size:15px;line-height:1.4;} .lv .ln .muted{font-size:12px;} .lv .dt b{font-size:14px;} .lv .dt{overflow-wrap:anywhere;} .lv .pills{margin-top:2px;}
+:is(#list,#ir-list) .lv .ln .ft{padding:0;border:0;justify-content:flex-end;} .lv .ft select{min-height:38px;max-width:150px;}
+.lv .sa{display:flex;align-items:center;gap:6px;font-size:12px;color:#6b6b6b;} :is(#list,#ir-list) .lv .sa input{flex:none;width:64px;min-height:38px;padding:4px 6px;}
 .lv .tg::after{content:" ▾";} .lv .tg[aria-expanded=true]::after{content:" ▴";}
 .lv>.warn{margin:0 14px 8px;} .lv .more{border-top:1px solid #f0f1f3;padding:10px 14px;} .lv .more>input{width:100%;margin-bottom:8px;} .lv .more>.row{margin-bottom:8px;}
-.lv .mb{display:flex;gap:14px;align-items:flex-start;} .lv .phs{flex:0 0 320px;border-radius:12px;overflow:hidden;} #list .lv .phs>.ph{height:260px;} .lv .mb .bd{padding:0;} .lv .mb dl{margin-top:0;}
+.lv .mb{display:flex;gap:14px;align-items:flex-start;} .lv .phs{flex:0 0 320px;border-radius:12px;overflow:hidden;} :is(#list,#ir-list) .lv .phs>.ph{height:260px;} .lv .mb .bd{padding:0;} .lv .mb dl{margin-top:0;}
 #toast{position:fixed;inset-inline:12px;bottom:14px;max-width:560px;margin:0 auto;z-index:8;white-space:pre-line;box-shadow:0 4px 18px rgba(0,0,0,.18);cursor:pointer;}
 @media(max-width:860px){
  .lv .ln{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;} .lv .dt{grid-row:2;grid-column:1/-1;} .lv .tg{grid-row:1;grid-column:2;}
- #list .lv .ln .ft{grid-column:1/-1;} #list .lv .ln .ft select,.lv .sa{flex:1 1 100%;max-width:none;} #list .lv .ln .ft .btn{flex:1 1 auto;min-height:44px;}
+ :is(#list,#ir-list) .lv .ln .ft{grid-column:1/-1;} :is(#list,#ir-list) .lv .ln .ft select,.lv .sa{flex:1 1 100%;max-width:none;} :is(#list,#ir-list) .lv .ln .ft .btn{flex:1 1 auto;min-height:44px;}
  .lv .mb{flex-direction:column;} .lv .phs{flex:none;width:100%;}
 }
 button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
@@ -162,6 +166,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       <button class="tab" role="tab" data-tab="cases" data-ty="resign" aria-selected="false">استقالات وفصل <span class="tab-n" id="tn-resign"></span></button>
       <button class="tab" role="tab" data-tab="force" aria-selected="false">طلبات القوة <span class="tab-n" id="tn-force"></span></button>
       <button class="tab" role="tab" data-tab="absence" aria-selected="false">الغياب <span class="tab-n" id="tn-abs"></span></button>
+      <button class="tab" role="tab" data-tab="ins" aria-selected="false">التأمينات <span class="tab-n" id="tn-ins"></span></button>
       <button class="tab no-view" role="tab" data-tab="client" aria-selected="false" id="tab-client">مرحلة العميل <span class="tab-n" id="tn-client"></span></button>
       <button class="tab no-view" role="tab" data-tab="excel" aria-selected="false">رفع من إكسيل</button>
       <button class="tab no-view" role="tab" data-tab="rejected" aria-selected="false">تصدير المرفوض</button>
@@ -209,6 +214,33 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       <div class="msg" id="abs-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
     </details>
     <div class="grid" id="abs-list"></div>
+    </section>
+    <section data-panel="ins" class="hidden">
+    <!-- ===== استمارات التأمينات س1 / س6 (ins-review.js) ===== -->
+    <details class="card fold" open>
+      <summary><h2>استمارات التأمينات (س1 / س6)</h2></summary>
+      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">موظف التأمينات بيكتب الاستمارة ويرفع صورتها. دوس «الصورة»، وطابق البيانات عليها. لو سليمة «اعتماد» والسجل بيتحدّث خلال ثواني. لو فيها غلطة «رد لموظف التأمينات» بالسبب، وهو يعدّل ويبعت تاني. «رفض» نهائي.</p></details>
+      <div class="row">
+        <label class="f">الحالة<select id="ir-st"><option value="open">في انتظار اعتماد HR</option><option value="returned">مرتدة لموظف التأمينات</option><option value="end">خلصت</option></select></label>
+        <label class="f hidden" id="ir-ym-box">الشهر<input type="month" id="ir-ym"></label>
+        <label class="f">النوع<select id="ir-ty"><option value="">الكل</option><option value="s1">س1 دخول</option><option value="s6">س6 خروج</option></select></label>
+        <label class="f">بحث<input id="ir-q" placeholder="الاسم أو الكود أو الرقم القومي أو الموقع"></label>
+      </div>
+      <div class="msg" id="ir-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
+    </details>
+    <div class="grid" id="ir-list" style="margin-bottom:12px;"></div>
+    <details class="card fold xp no-view" id="ix-card">
+      <summary><h2>تصدير إكسيل — س1 / س6</h2></summary>
+      <details class="why"><summary>الشرح</summary><p class="muted" style="margin-bottom:8px;">اللي تم اعتماده بس، وبتاريخ الاعتماد. «س1 وس6» بينزلوا في ملف واحد، كل نوع في صفحة لوحده. اللي بينزل بيتعلّم «اتصدّر»، ولو شيلت العلامة من «لم يتم تصديره» بينزل تاني.</p></details>
+      <div class="row">
+        <label class="f">من<input type="date" id="ix-from"></label>
+        <label class="f">لحد<input type="date" id="ix-to"></label>
+        <label class="f">النوع<select id="ix-ty"><option value="">س1 وس6</option><option value="s1">س1 دخول</option><option value="s6">س6 خروج</option></select></label>
+        <label style="display:flex;gap:6px;align-items:center;min-height:46px;"><input type="checkbox" id="ix-new" checked> لم يتم تصديره</label>
+        <button class="btn sec" id="ix-go" type="button">تصدير إكسيل</button>
+      </div>
+      <div class="msg" id="ix-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div>
+    </details>
     </section>
     <section data-panel="client" class="hidden">
     <details class="card fold no-view" id="client-card" open>
@@ -274,6 +306,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="zoom" class="hidden"><img id="zoom-img" alt=""></div>
 
-<script type="module" src="page-hr.js?v=20261224a"></script>
+<script type="module" src="page-hr.js?v=20261230a"></script>
 </body>
 </html>

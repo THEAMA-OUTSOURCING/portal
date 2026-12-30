@@ -769,7 +769,7 @@ async function loadAdminConfig() {
     PLANNED = c.planned || []; FICHE_EXCEPTION_EMAIL = (c.fiche_exception_email || "").toLowerCase(); SHARED_EMAIL = (c.shared_email || "").toLowerCase();
   } catch (e) { console.warn("config/admin:", e.message); }
 }
-const ROLE_AR = { admin: "أدمن", supervisor: "مشرف", hr: "HR", accountant: "محاسب", viewer: "مشاهد" };
+const ROLE_AR = { admin: "أدمن", supervisor: "مشرف", hr: "HR", accountant: "محاسب", viewer: "مشاهد", insurance: "موظف التأمينات" };
 let STAFF = [];
 
 async function createTask(type, extra) {
@@ -858,6 +858,7 @@ function sitesText(a) {
   const pay = a.role === "accountant" && a.payroll ? " + رفع المرتبات" : "";
   if (a.role === "supervisor") return ((a.sites || []).join("، ") || "مشرف الشرقية للدخان") + (a.regional ? " — إقليمي" : "");
   if (OFFICE_ROLES.includes(a.role)) return ((a.sites || []).map(siteAr).join("، ") || "كل الفروع") + pay;
+  if (a.role === "insurance") return "س1 وس6 لكل الفروع";
   return "—";
 }
 function renderAccounts() {

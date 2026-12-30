@@ -144,6 +144,7 @@ onAuthStateChanged(auth, async (user)=>{
     uploadBox.style.display='none';
     return;
   }
+  if(user && role === 'insurance'){ location.replace('insurance.html'); return; }   // موظف التأمينات: شاشته بس (29-12)
   if(user){
     // إدارة أو مشرف
     const isAdmin = (role === 'admin');

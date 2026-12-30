@@ -2,6 +2,7 @@
 import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, enDigits, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, runTransaction, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
+import { insStart } from './ins-review.js?v=20261230a';   // تاب «التأمينات» (استمارات س1 / س6 — 30-12)
 import { absStart } from './absence.js?v=20261222a';   // تاب «الغياب» (تقرير الغياب — 6-12)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; if (el.id === "msg") toast(el, t, x); }
@@ -761,6 +762,7 @@ onAuthStateChanged(auth, async user => {
   $("who").textContent = role === "admin" ? "ادمن" : user.email; $("app").classList.remove("hidden");
   wqStart(role, user.uid);
   absStart({ role, uid: user.uid, scoped: SCOPED, view: VIEW });
+  insStart({ scoped: SCOPED, view: VIEW, toast });
   let last = "cases:sick"; try { last = localStorage.getItem(TAB_KEY) || "cases:sick"; } catch (e) {}
   // لينك من الإيميل اليومي (مثلاً hr.html?tab=absence): يفتح التاب ده بدل آخر تاب. showTab بترجع للمرضي لو التاب مخفي للحساب
   const want = new URLSearchParams(location.search).get("tab");

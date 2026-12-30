@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<!-- CSP: الصفحة مابتشغّلش غير سكريبتات من ملفات البوابة والمواقع دي — أي سكريبت أو onclick مكتوب جوه الـ HTML بيترفض.
+     موقع جديد (مكتبة، خط...) لازم يتضاف هنا في الـ 8 صفحات، وأي زرار جديد يتعمل بـ data-call أو addEventListener مش onclick. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://www.google.com https://www.recaptcha.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://www.gstatic.com https://www.google.com; connect-src 'self' data: blob: https://*.googleapis.com https://*.sentry.io https://www.google.com https://www.recaptcha.net; frame-src 'self' blob: https://www.google.com https://recaptcha.google.com https://www.recaptcha.net https://theama-salaries.firebaseapp.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>استمارات التأمينات - Theama</title>
+<meta name="description" content="بوابة تيما: الحضور اليومي والرواتب والتقارير">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="بوابة تيما">
+<meta property="og:locale" content="ar_EG">
+<meta property="og:title" content="استمارات التأمينات - Theama">
+<meta property="og:description" content="بوابة تيما: الحضور اليومي والرواتب والتقارير">
+<meta property="og:url" content="https://portal.theamahr.com/insurance.html">
+<meta property="og:image" content="https://portal.theamahr.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="شعار تيما — بوابة الحضور والرواتب">
+<meta name="twitter:card" content="summary_large_image">
+<script src="sentry.js"></script>
+<script src="vendor/sentry-loader.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;background:#f2f3f5;color:#1d2024;padding:12px;font-size:14px;line-height:1.6;}
+input,button,select{font-family:inherit;font-size:14px;}
+input,select{min-height:44px;padding:8px 12px;border:1px solid #e6e7ea;border-radius:12px;background:#f8f9fa;color:#1d2024;}
+input:focus,select:focus{border-color:#a61b12;background:#fff;outline:none;}
+.wrap{max-width:760px;margin:0 auto;}
+.card{background:#fff;border-radius:20px;padding:14px 16px;margin-bottom:12px;}
+h1{font-size:19px;font-weight:700;} h2{font-size:15px;font-weight:600;margin-bottom:8px;}
+.muted{color:#6a6e75;font-size:13px;}
+.row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#4a4e55;}
+.btn{min-height:44px;padding:9px 16px;font-weight:600;cursor:pointer;background:#a61b12;color:#fff;border:none;border-radius:12px;}
+.btn:hover{background:#8c160f;} .btn:disabled{opacity:.5;cursor:not-allowed;}
+.btn.sec{background:#fff;color:#1d2024;border:1px solid #e6e7ea;} .btn.small{min-height:36px;padding:4px 12px;font-size:13px;border-radius:10px;}
+.msg{padding:9px 12px;border-radius:10px;font-size:13px;margin-top:10px;display:none;white-space:pre-line;}
+.msg.show{display:block;} .msg.ok{background:#e7f3ec;color:#16683a;} .msg.err{background:#fdecea;color:#a61b12;} .msg.warn{background:#fdf3df;color:#6b4700;} .msg.info{background:#eef4fb;color:#185fa5;}
+.hidden{display:none !important;}
+body.store .br{display:none !important;} body:not(.store) .st{display:none !important;}
+.center{max-width:380px;margin:50px auto;}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap;}
+.chip.red{background:#fdecea;color:#a61b12;} .chip.green{background:#e7f3ec;color:#16683a;} .chip.gray{background:#eef0f3;color:#3d4148;} .chip.amber{background:#fdf3df;color:#6b4700;}
+.seg{display:flex;background:#e6e7ea;border-radius:12px;padding:3px;}
+.seg button{flex:1;min-height:40px;border:0;border-radius:10px;background:transparent;color:#4a4e55;font-weight:500;cursor:pointer;}
+.seg button.on{background:#fff;color:#1d2024;font-weight:600;} .seg button:disabled{cursor:not-allowed;opacity:.6;}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px;}
+.g label.f input{width:100%;} textarea{font-family:inherit;}
+.wk{background:#f8f9fa;border-radius:14px;padding:10px 14px;margin-top:12px;} .wk b{font-size:15px;overflow-wrap:anywhere;}
+.wk dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px;margin-top:4px;} .wk dt{color:#6a6e75;}
+.bad{border-color:#a61b12 !important;background:#fff !important;}
+.ph{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap;} .ph img{width:110px;height:110px;object-fit:contain;background:#f0f1f3;border-radius:12px;}
+.fr{padding:12px 0;border-top:1px solid #f0f1f3;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;} .fr:first-child{border-top:0;}
+.fr .n{flex:1;min-width:210px;overflow-wrap:anywhere;} .fr .why{color:#a61b12;font-size:13px;} .fr .wr{color:#6b4700;font-size:13px;}
+table{border-collapse:collapse;width:100%;font-size:13px;}
+th,td{border-bottom:1px solid #eee;padding:7px 6px;text-align:right;}
+th{color:#6a6e75;font-weight:500;}
+.num{font-variant-numeric:tabular-nums;text-align:center;}
+@media(max-width:600px){body{padding:10px;} .row>label.f{flex:1 1 calc(50% - 10px);} .row>label.f :is(input,select){width:100%;}}
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
+</style>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#c0392b">
+<link rel="icon" href="icon-192.png">
+</head>
+<body>
+<div class="wrap">
+  <!-- شاشة التحميل: ظاهرة من الـ HTML لحد ما الدخول أو الصفحة يظهروا (بدل صفحة فاضية على النت الضعيف) -->
+  <div id="boot" role="status" style="text-align:center;padding:64px 16px;color:#6a6e75;font-size:15px;">
+    <div style="width:34px;height:34px;margin:0 auto 14px;border:3px solid #e6e7ea;border-top-color:#a61b12;border-radius:50%;animation:bootspin .8s linear infinite"></div>
+    جاري التحميل…
+    <style>@keyframes bootspin{to{transform:rotate(360deg)}}
+    body:has(#login:not(.hidden)) #boot,body:has(#app:not(.hidden)) #boot,body:has(#denied:not(.hidden)) #boot{display:none!important}</style>
+  </div>
+  <div id="login" class="card center hidden">
+    <h2>استمارات التأمينات</h2>
+    <form id="l-form" style="display:flex;flex-direction:column;gap:8px;" novalidate>
+      <input type="email" id="l-email" placeholder="الإيميل" dir="ltr" autocomplete="username" aria-label="الإيميل">
+      <input type="password" id="l-pass" placeholder="الباسورد" dir="ltr" autocomplete="current-password" aria-label="الباسورد">
+      <button type="submit" class="btn" id="l-btn">دخول</button>
+    </form>
+    <div class="msg err" id="l-err" role="status" aria-live="polite"></div>
+  </div>
+  <div id="denied" class="card center hidden"><h2>الصفحة دي مش متاحة للحساب ده</h2><a class="btn" href="index.html" style="margin-top:12px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">رجوع للبوابة</a> <button class="btn sec" id="d-out" style="margin-top:12px;">خروج</button></div>
+
+  <div id="app" class="hidden" role="main">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div><h1>استمارات التأمينات</h1><div class="muted" id="who"></div></div>
+      <button class="btn sec small" id="logout">خروج</button>
+    </div>
+    <nav id="pnav" class="pnav" aria-label="صفحات البوابة"></nav>
+
+    <div class="card" id="form-card">
+      <h2 id="f-title">استمارة جديدة</h2>
+      <form id="s-form" class="row" novalidate>
+        <label class="f" style="flex:1;min-width:190px;">كود العامل أو الرقم القومى<input id="s-key" dir="ltr" style="text-align:right" inputmode="text" autocomplete="off" maxlength="20" placeholder="T1234"></label>
+        <button type="submit" class="btn" id="s-go">بحث</button>
+      </form>
+      <div class="msg" id="s-msg" role="status" aria-live="polite"></div>
+      <div id="f-box" class="hidden">
+        <div class="wk" id="f-worker"></div>
+        <div class="seg" id="f-type" style="margin-top:12px;" role="group" aria-label="نوع الاستمارة"><button type="button" data-ty="s1">س1 دخول</button><button type="button" data-ty="s6">س6 خروج</button></div>
+        <div class="g">
+          <label class="f">الرقم التأميني<input id="f-no" dir="ltr" style="text-align:right" inputmode="numeric" maxlength="15" autocomplete="off"></label>
+          <label class="f"><span id="f-date-l">تاريخ الدخول</span><input type="date" id="f-date"></label>
+          <label class="f" id="f-wage-box">الأجر التأميني<input id="f-wage" dir="ltr" style="text-align:right" inputmode="decimal" maxlength="12" autocomplete="off"></label>
+          <label class="f">رقم الوارد<input id="f-inno" dir="ltr" style="text-align:right" maxlength="20" autocomplete="off"></label>
+          <label class="f">تاريخ الوارد<input type="date" id="f-indate"></label>
+          <label class="f">ملاحظة (اختياري)<input id="f-note" maxlength="300" autocomplete="off"></label>
+        </div>
+        <div class="ph">
+          <img id="f-img" class="hidden" alt="صورة الاستمارة">
+          <label class="btn sec" id="f-file-l" style="display:inline-flex;align-items:center;"><span id="f-file-t">صورة الاستمارة أو PDF</span><input type="file" id="f-file" accept="image/*,application/pdf,.pdf" style="position:absolute;width:1px;height:1px;opacity:0;"></label>
+        </div>
+        <div class="msg warn" id="f-warn" role="status" aria-live="polite"></div>
+        <div class="row" style="margin-top:14px;"><button type="button" class="btn" id="f-send">إرسال لـ HR</button><button type="button" class="btn sec" id="f-clear">إلغاء</button></div>
+      </div>
+      <div class="msg" id="f-msg" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="card">
+      <h2>استماراتي</h2>
+      <div class="seg" id="l-tabs" role="group" aria-label="الحالة"><button type="button" data-tab="returned">مرتدة <span id="n-returned"></span></button><button type="button" data-tab="open">عند الـ HR <span id="n-open"></span></button><button type="button" data-tab="end">خلصت</button></div>
+      <div class="msg" id="l-msg" role="status" aria-live="polite"></div>
+      <div id="l-list" style="margin-top:6px;"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="page-insurance.js?v=20261230a"></script>
+</body>
+</html>

@@ -72,6 +72,8 @@ onAuthStateChanged(auth, async user => {
   if (!S.sites.length) { $("denied").classList.remove("hidden"); return; }
   // يعلّم: الأدمن والمشرف (مش الإقليمي). الباقي مشاهدة بس
   S.canEdit = S.admin || (role === "supervisor" && !regional);
+  // يأكد الخصم للي خرج ومعاه عهدة: محاسب الفرع والأدمن (محمود 30-12)
+  S.canDeduct = S.admin || role === "accountant";
   S.reports = ["admin", "hr", "accountant", "viewer"].includes(role) || regional;
   // «تفصيلي العهدة» كمان لمشرف الموقع على فروعه — هو اللي بيسلّم وبيتابع اللي لسه (محمود 17-12). باقي التقارير لأ.
   S.detail = S.reports || role === "supervisor";
@@ -265,18 +267,69 @@ function render() {
 
   // اللي خرجوا ومعاهم عهدة الدورة دي
   const inRoster = new Set(S.roster.map(w => String(w.nid)));
-  const gone = cy ? Object.values(S.docs).filter(d => !inRoster.has(String(d.nid)) && IT.some(i => hasItem(d.nid, i.id))) : [];
-  $("left-card").classList.toggle("hidden", !gone.length);
+  // اللي المحاسب أكد خصمه بيتشال من القايمة. القطعة بتفضل خارجة من المخزون (stockOf بيحسب كل اللي مارجعش) — فمابتتخصمش مرتين.
+  const out = cy ? Object.values(S.docs).filter(d => !inRoster.has(String(d.nid)) && IT.some(i => hasItem(d.nid, i.id))) : [];
+  const isDed = (d, i) => !!d.issues?.[key(i.id)]?.deducted_at;
+  const gone = out.filter(d => IT.some(i => hasItem(d.nid, i.id) && !isDed(d, i)));
+  const ded = S.canDeduct ? out.filter(d => IT.some(i => hasItem(d.nid, i.id) && isDed(d, i))) : [];
+  $("left-card").classList.toggle("hidden", !gone.length && !ded.length);
+  $("left-acc")?.classList.toggle("hidden", !S.canDeduct);
   const ln = $("left-n"); if (ln) ln.textContent = gone.length ? `(${gone.length})` : "";   // العدد باين والكارت مقفول
   $("left").innerHTML = gone.map(d => {
     const rem = S.removals[d.code], lv = S.leavers[d.nid];
     const when = lv ? `${esc(lv.reason)} ${esc(lv.date || "")}` : rem ? `اتشال ${rem.at?.toDate ? ymd(rem.at.toDate()) : ""} (${esc(rem.reason || "")} — مستني الـ HR)` : "مش في الكشف";
-    const items = IT.filter(i => hasItem(d.nid, i.id));
+    const items = IT.filter(i => hasItem(d.nid, i.id) && !isDed(d, i));
     const iss = items.map(i => `${i.ar} ${esc(d.issues[key(i.id)].at || "")}`).join(" · ");
     return `<div class="w"><div class="n"><b>${esc(d.name)}</b><small>${when}<br>استلم: ${iss}</small></div>
-      ${S.canEdit ? items.map(i => `<button class="btn sec small" data-ret="${esc(d.nid)}" data-item="${i.id}">رجّع ${i.ar}</button>`).join("") : ""}</div>`;
-  }).join("");
+      ${S.canEdit ? items.map(i => `<button class="btn sec small" data-ret="${esc(d.nid)}" data-item="${i.id}">رجّع ${i.ar}</button>`).join("") : ""}
+      ${!S.canDeduct ? "" : canDed(d) ? `<button class="btn small" data-ded="${esc(d.nid)}"${S.busy.has("ded" + d.nid) ? " disabled" : ""}>تم الخصم</button>`
+        : `<small class="muted">الخصم بعد اعتماد الـ HR للخروج</small>`}</div>`;
+  }).join("") || `<p class="muted">مفيش حد مستني خصم.</p>`;
+  if ($("ded-box")) {
+    $("ded-box").classList.toggle("hidden", !ded.length);
+    $("ded-n").textContent = `(${ded.length})`;
+    $("ded").innerHTML = ded.map(d => {
+      const items = IT.filter(i => hasItem(d.nid, i.id) && isDed(d, i)), e = d.issues[key(items[0].id)];
+      return `<div class="w"><div class="n"><b>${esc(d.name)}</b><small>${items.map(i => i.ar).join(" + ")} · تم الخصم ${esc(dmy(e.deducted_at))} — ${esc(e.deducted_by || "")}</small></div>
+        <button class="btn sec small" data-unded="${esc(d.nid)}"${S.busy.has("ded" + d.nid) ? " disabled" : ""}>إلغاء الخصم</button></div>`;
+    }).join("");
+  }
 }
+
+// الخصم للي خروجه معتمد من الـ HR (site_leavers) — نفس شرط الـ Rules. الأدمن كمان للي «مش في الكشف» ومالوش طلب مستني.
+const canDed = d => !!S.leavers[d.nid] || (S.admin && !S.removals[d.code]);
+// تأكيد الخصم أو إلغاؤه: كل صنف لسه معاه في عملية لوحده (الـ Rules: صنف واحد وسطر سجل في الكتابة)
+async function setDeduct(nid, on) {
+  const d = S.docs[nid], cyc = S.cycle?.start;
+  if (!d || !cyc || S.busy.has("ded" + nid)) return;
+  const items = itemsOf(S.site).filter(i => hasItem(nid, i.id) && !!d.issues[key(i.id)].deducted_at !== on);
+  if (!items.length) return;
+  const what = items.map(i => i.ar + (i.pieces > 1 ? " ×" + i.pieces : "")).join(" + ");
+  if (!await ask(on ? `تأكد إن عهدة ${d.name} (${what}) تم خصمها عليه؟\nهيتشال من القايمة، والقطع هتفضل مخصومة من مخزون الفرع.`
+    : `تلغي خصم عهدة ${d.name} (${what})؟\nهيرجع لقايمة اللي خرجوا ومعاهم عهدة.`, { ok: on ? "تم الخصم" : "إلغاء الخصم", danger: !on })) return;
+  hide($("left-msg")); S.busy.add("ded" + nid); render();
+  try {
+    for (const i of items) {
+      const k = cyc + "__" + i.id;
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "custody", String(nid)), snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const cur = snap.data(), issues = { ...(cur.issues || {}) }, before = issues[k];
+        if (!before || before.returned_at || !!before.deducted_at === on) return;   // حد سبقك (رجّعها أو أكدها)
+        const { deducted_at, deducted_by, ...rest } = before;
+        issues[k] = on ? { ...rest, deducted_at: ymd(new Date()), deducted_by: actorEmail(S.user) } : rest;
+        tx.set(ref, { ...cur, issues, updated_by: S.user.uid, updated_at: serverTimestamp(),
+                      log: logLine(tx, nid, cur.site, k, on ? "deduct" : "undeduct", before, issues[k]) });
+      });
+    }
+    show($("left-msg"), "ok", on ? `تم الخصم — ${d.name}.` : `اتلغى خصم ${d.name}.`);
+  } catch (err) { show($("left-msg"), "err", "ماتسجلش: " + (err.code === "permission-denied" ? DENIED : err.message)); }
+  finally { S.busy.delete("ded" + nid); render(); }
+}
+$("left-card").addEventListener("click", e => {
+  const b = e.target.closest("button[data-ded],button[data-unded]");
+  if (b) setDeduct(b.dataset.ded || b.dataset.unded, !!b.dataset.ded);
+});
 
 // ===== التعليم =====
 $("jobs").addEventListener("click", async e => {
@@ -287,6 +340,8 @@ $("jobs").addEventListener("click", async e => {
   const item = b.dataset.item, want = !hasItem(w.nid, item);
   if (want && !gets(S.site, w, item)) return;   // الصنف ده مش لوظيفته
   if (want && full(jobOf(w), item)) return show($("w-msg"), "err", `${ITEM[item].ar} اتسلم للعدد المطلوب في «${jobOf(w)}» (${capOf(jobOf(w))}) — شيل علامة حد تاني الأول لو عايز تسلّمه.`);
+  if (!want && S.docs[w.nid]?.issues?.[key(item)]?.deducted_at)
+    return show($("w-msg"), "err", `${ITEM[item].ar} تم خصمها على ${w.name} قبل كده — العلامة مابتتشالش.`);
   if (!want && !S.admin && tooOld(S.docs[w.nid]?.issues?.[key(item)]?.at))
     return show($("w-msg"), "err", `${ITEM[item].ar} متسلّم لـ ${w.name} من أكتر من يومين — العلامة مابتتشالش. لو رجّع القطعة دوس «رجّع»، ولو التسجيل غلط كلّم الأدمن.`);
   if (!want && !await ask(`تشيل علامة استلام ${ITEM[item].ar} من ${w.name}؟`, { ok: "شيل العلامة", danger: true })) return;
@@ -339,7 +394,7 @@ $("left").addEventListener("click", async e => {
       const snap = await tx.get(ref);
       if (!snap.exists()) return;
       const { log: oldLog, ...cur } = snap.data(), issues = { ...(cur.issues || {}) }, before = issues[k] ?? null;
-      if (!issues[k] || issues[k].returned_at) return;
+      if (!issues[k] || issues[k].returned_at || issues[k].deducted_at) return;
       issues[k] = { ...issues[k], returned_at: ymd(new Date()), returned_by: actorEmail(S.user) };
       const data = { ...cur, issues, updated_by: S.user.uid, updated_at: serverTimestamp() };
       if (log) data.log = logLine(tx, d.nid, cur.site, k, "return", before, issues[k]);
@@ -560,7 +615,7 @@ $("rep-left").onclick = async () => {
       if (!d.cycle) return;
       const inRoster = new Set(d.roster.map(w => String(w.nid)));
       d.docs.filter(c => !inRoster.has(String(c.nid))).forEach(c => {
-        const items = ITEMS.filter(i => { const e = c.issues?.[d.cycle.start + "__" + i.id]; return e && !e.returned_at; });
+        const items = ITEMS.filter(i => { const e = c.issues?.[d.cycle.start + "__" + i.id]; return e && !e.returned_at && !e.deducted_at; });
         if (!items.length) return;
         const { exitDate, why, skip } = exitOf(d, c);
         if (skip) return;   // نقل مستني الـ HR = العهدة هتتنقل معاه، مش خروج
@@ -572,12 +627,12 @@ $("rep-left").onclick = async () => {
     });
     if (!rows.length) { $("rep-out").innerHTML = `<p class="muted">مفيش حد خرج ومعاه عهدة من الدورة الحالية.</p>`; return; }
     rows.sort((a, b) => String(a[4]).localeCompare(String(b[4]), "ar") || String(a[0]).localeCompare(String(b[0]), "ar"));
-    $("rep-out").innerHTML = `<p class="muted" style="margin-bottom:6px;">«باقي» = الشهور من الخروج لحد نهاية دورة الفرع. اللي رجّع القطعة مش ظاهر هنا.</p>`
+    $("rep-out").innerHTML = `<p class="muted" style="margin-bottom:6px;">«باقي» = الشهور من الخروج لحد نهاية دورة الفرع. اللي رجّع القطعة أو تم خصمها عليه مش ظاهر هنا (تلاقيه في «سجل العهدة»).</p>`
       + repTable(["الاسم", "الكود", "الرقم القومى", "الوظيفة", "الفرع", "استلم", "تاريخ الاستلام", "تاريخ الخروج", "السبب", "باقى (شهور)"], rows, "خصم عهدة", "خرجوا قبل الدورة");
   } catch (e) { $("rep-out").innerHTML = ""; repErr(e); }
 };
 
-// 3) سجل العهدة للي خرجوا: كل صنف من الدورة الحالية كان مع حد خرج — لسه معاه، رجع (مين علّم وامتى)، أو العلامة اتشالت (مين وامتى).
+// 3) سجل العهدة للي خرجوا: كل صنف من الدورة الحالية كان مع حد خرج — لسه معاه، تم الخصم، رجع (مين علّم وامتى)، أو العلامة اتشالت (مين وامتى).
 // «رجع» من مستند العهدة نفسه. «العلامة اتشالت» من custody_log (الصنف بيتمسح من المستند، فالسجل هو اللي فاكره) — من يوم ما السجل بدأ.
 const whenOf = t => { const d = t?.toDate ? t.toDate() : null; return d ? ymd(d) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") : ""; };
 async function loadLog(site, cycle) {
@@ -614,7 +669,8 @@ else $("rep-log").onclick = async () => {
           let given, giver, state, chAt = "", chBy = "";
           if (e) {
             given = e.at || ""; giver = e.by || "";
-            if (e.returned_at) { state = "رجع"; chAt = e.returned_at; chBy = e.returned_by || ""; } else state = "لسه معاه";
+            if (e.returned_at) { state = "رجع"; chAt = e.returned_at; chBy = e.returned_by || ""; }
+            else if (e.deducted_at) { state = "تم الخصم"; chAt = e.deducted_at; chBy = e.deducted_by || ""; } else state = "لسه معاه";
           } else {
             const b = last.before || {};
             given = b.at || ""; giver = b.by || ""; state = "العلامة اتشالت"; chAt = whenOf(last.at); chBy = last.by_email || "";
@@ -627,8 +683,8 @@ else $("rep-log").onclick = async () => {
     const note = noLog ? `<p class="muted" style="margin-bottom:6px;">سجل التغييرات لسه مش متاح — «العلامة اتشالت» مش ظاهرة.</p>` : "";
     if (!rows.length) { $("rep-out").innerHTML = note + `<p class="muted">مفيش حد خرج وعليه عهدة من الدورة الحالية.</p>`; return; }
     rows.sort((a, b) => String(a[13]).localeCompare(String(b[13]), "ar") || String(a[0]).localeCompare(String(b[0]), "ar") || String(a[2]).localeCompare(String(b[2]), "ar"));
-    $("rep-out").innerHTML = note + `<p class="muted" style="margin-bottom:6px;">كل صنف من الدورة الحالية كان مع حد خرج. «بعد الخروج» = الرجوع أو شيل العلامة اتسجل يوم الخروج أو بعده. «العلامة اتشالت» بتظهر من يوم ما سجل التغييرات بدأ.</p>`
-      + repTable(["الاسم", "الكود", "الصنف", "الحالة", "تاريخ الرجوع / الشيل", "مين علّم", "تاريخ الخروج", "السبب", "بعد الخروج", "تاريخ التسليم", "سلّمه", "الرقم القومى", "الوظيفة", "الفرع"], rows, "سجل عهدة اللي خرجوا", "سجل العهدة");
+    $("rep-out").innerHTML = note + `<p class="muted" style="margin-bottom:6px;">كل صنف من الدورة الحالية كان مع حد خرج. «تم الخصم» = المحاسب أكد خصمها عليه. «بعد الخروج» = الرجوع أو الخصم أو شيل العلامة اتسجل يوم الخروج أو بعده. «العلامة اتشالت» بتظهر من يوم ما سجل التغييرات بدأ.</p>`
+      + repTable(["الاسم", "الكود", "الصنف", "الحالة", "تاريخ الرجوع / الخصم / الشيل", "مين علّم", "تاريخ الخروج", "السبب", "بعد الخروج", "تاريخ التسليم", "سلّمه", "الرقم القومى", "الوظيفة", "الفرع"], rows, "سجل عهدة اللي خرجوا", "سجل العهدة");
   } catch (e) { $("rep-out").innerHTML = ""; repErr(e); }
 };
 

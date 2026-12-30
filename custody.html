@@ -207,7 +207,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
     <details class="card fold left hidden br" id="left-card">
       <summary><h2>خرجوا ومعاهم عهدة الدورة دي <span class="fold-n" id="left-n"></span></h2></summary>
       <p class="muted">مش في الكشف دلوقتي. لو رجّع القطعة دوس «رجّع» عشان ترجع للمخزون وتتسلم لعامل تاني.</p>
+      <p class="muted hidden" id="left-acc">المحاسب: لما الخصم يتم فعلاً على العامل دوس «تم الخصم» — بيتشال من هنا، وقطعه بتفضل مخصومة من مخزون الفرع، والبديل بيستلم من المخزون عادي.</p>
+      <div class="msg" id="left-msg" role="status" aria-live="polite"></div>
       <div id="left"></div>
+      <details class="fold hidden" id="ded-box" style="margin-top:12px;">
+        <summary><h2>تم الخصم في الدورة دي <span class="fold-n" id="ded-n"></span></h2></summary>
+        <div id="ded"></div>
+      </details>
     </details>
 
     <!-- التقارير: الأدمن والمحاسب والـ HR والمشاهد والإقليمي (فروعهم) — و«تفصيلي العهدة» بس لمشرف الموقع (فروعه) -->
@@ -226,6 +232,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
   </div>
 </div>
 
-<script type="module" src="page-custody.js?v=20261224a"></script>
+<script type="module" src="page-custody.js?v=20261230a"></script>
 </body>
 </html>
