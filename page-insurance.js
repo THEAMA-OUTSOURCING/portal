@@ -11,7 +11,7 @@ const NO_INS = ["يومية", "بديل راحات"];
 const fbErr = e => e?.code === "permission-denied" ? "البيانات اتغيرت أو مش مسموح — دوّر على العامل تاني." : e?.code === "unavailable" ? "مفيش اتصال بالنت." : (e?.message || String(e));
 const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 // F = الاستمارة المفتوحة: w = بيانات العامل، edit = الطلب المردود (لو بيتصلح)، img = صورة جديدة
-const S = { user: null, w: null, type: "s1", edit: null, img: "", live: new Map(), end: null, tab: "", seq: 0, busy: false, unsub: null };
+const S = { user: null, w: null, type: "s1", edit: null, img: "", live: new Map(), end: null, tab: "", seq: 0, busy: false, unsub: null, view: false };
 
 wireStaffLogin();
 onAuthStateChanged(auth, async user => {
@@ -20,7 +20,7 @@ onAuthStateChanged(auth, async user => {
   if (!user) return $("login").classList.remove("hidden");
   let c = {}; try { c = (await user.getIdTokenResult()).claims || {}; } catch (e) {}
   if (!canOpen(c, "insurance.html")) return $("denied").classList.remove("hidden");
-  S.user = user; $("who").textContent = user.email || ""; renderNav($("pnav"), c); $("app").classList.remove("hidden");
+  S.user = user; setView(c.role !== "insurance"); $("who").textContent = user.email || ""; renderNav($("pnav"), c); $("app").classList.remove("hidden");
   S.tab = ""; tab("open", true);
   let first = true;
   S.unsub = onSnapshot(query(collection(db, "ins_forms"), where("status", "in", OPEN)), snap => {
@@ -30,6 +30,14 @@ onAuthStateChanged(auth, async user => {
     first = false; tab(S.tab, true);
   }, e => show($("l-msg"), "err", "مش قادر أقرا الاستمارات: " + fbErr(e)));
 });
+
+// الأدمن بيتفرج بس (محمود 30-12): نفس الشاشة مقفولة، وكل الاستمارات من غير أزرار. القواعد أصلاً بتمنع غير موظف التأمينات يبحث أو يبعت
+function setView(v) {
+  S.view = v; $("v-note").classList.toggle("show", v); $("l-title").textContent = v ? "كل الاستمارات" : "استماراتي";
+  ["s-key", "s-go", "f-no", "f-date", "f-wage", "f-inno", "f-indate", "f-note", "f-file", "f-send", "f-clear"].forEach(i => { $(i).disabled = v; });
+  $("f-file-l").style.opacity = v ? .5 : "";
+  if (v) { $("f-worker").innerHTML = '<span class="muted">هنا بتظهر بيانات العامل بعد البحث بالكود.</span>'; $("f-box").classList.remove("hidden"); setType("s1"); }
+}
 
 // ===== البحث عن عامل (السيرفر) =====
 function waitTask(ref, ms) {
@@ -49,7 +57,7 @@ async function lookup(code) {
 }
 $("s-form").addEventListener("submit", async e => {
   e.preventDefault();
-  if (S.busy) return;
+  if (S.busy || S.view) return;
   const key = enDigits($("s-key").value).replace(/\s/g, "").toUpperCase();
   if (!/^(T\d{1,6}|\d{5}|\d{14})$/.test(key)) return show($("s-msg"), "err", "اكتب كود العامل (T وبعدها الرقم) أو الرقم القومى 14 رقم.");
   if (dirty() && !await ask("فيه استمارة مكتوبة ولسه ماتبعتتش. تسيبها وتدوّر على عامل تاني؟", { ok: "أيوه، سيبها" })) return;
@@ -206,7 +214,7 @@ function row(f) {
   const [c, t] = state(f), why = ["returned", "rejected", "closed"].includes(f.status) && f.decision_note;
   return `<div class="fr" data-id="${esc(f.id)}"><div class="n"><b>${esc(f.name)}</b> <span class="muted">${esc(f.code)}</span>
     <div class="muted">${TY[f.form] || ""} ${esc(dTxt(f.date))} — ${esc(f.site || "")} — وارد ${esc(f.in_no)}</div>${why ? `<div class="why">${esc(f.decision_note)}</div>` : ""}${f.status === "pending" && f.warn?.length ? `<div class="wr">${f.warn.map(esc).join("، ")}</div>` : ""}</div>
-    <span class="chip ${c}">${esc(t)}</span>${f.status === "returned" ? `<button type="button" class="btn small" data-fix>عدّل</button>` : ""}${["pending", "returned"].includes(f.status) ? `<button type="button" class="btn sec small" data-cancel>إلغاء</button>` : ""}</div>`;
+    <span class="chip ${c}">${esc(t)}</span>${f.status === "returned" && !S.view ? `<button type="button" class="btn small" data-fix>عدّل</button>` : ""}${["pending", "returned"].includes(f.status) && !S.view ? `<button type="button" class="btn sec small" data-cancel>إلغاء</button>` : ""}</div>`;
 }
 const at = f => f.sent_at?.seconds ?? Infinity;
 function tab(k, quiet) {
@@ -227,7 +235,7 @@ async function loadEnd() {
 }
 $("l-tabs").addEventListener("click", e => { const k = e.target.closest("[data-tab]")?.dataset.tab; if (k) { if (k === "end") S.end = null; tab(k); } });
 $("l-list").addEventListener("click", async e => {
-  const id = e.target.closest("[data-id]")?.dataset.id, f = S.live.get(id); if (!f) return;
+  const id = e.target.closest("[data-id]")?.dataset.id, f = S.live.get(id); if (!f || S.view) return;
   if (e.target.closest("[data-fix]")) return fix(id);
   if (!e.target.closest("[data-cancel]") || !await ask(`تلغي ${TY[f.form]} ${f.name}؟`, { ok: "إلغاء الاستمارة", cancel: "رجوع", danger: true })) return;
   try { await updateDoc(doc(db, "ins_forms", id), { status: "cancelled" }); if (S.edit?.id === id) { reset(); hide($("f-msg")); } show($("l-msg"), "ok", "الاستمارة اتلغت."); }
