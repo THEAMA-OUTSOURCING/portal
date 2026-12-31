@@ -845,7 +845,13 @@ const cEditHtml = e => `${CEDIT === e.id ? `<div class="ft edit" style="flex-dir
         <input aria-label="ملاحظة العميل (اختياري)" placeholder="ملاحظة العميل (اختياري)" data-cnote="${esc(e.id)}">
         <div class="row"><button class="btn ok small" data-csave="${esc(e.id)}">سجّل</button><button class="btn sec small" data-ccancel="1">إلغاء</button></div></div>` : ""}`;
 const mahHtml = e => `${hasImg(e, "image2") ? `<div style="display:flex;border-top:1px solid #e5e5e5;">${MAHDAR.filter(f => hasImg(e, f)).map((f, i) => `<div class="ph" style="height:120px;flex:1;${i ? "border-right:1px solid #e5e5e5;" : ""}" data-zoom2="${esc(e.id)}" data-f="${f}" title="المحضر المختوم ${i + 1}">${e[f] ? `<img src="${esc(e[f])}" alt="المحضر">` : lazyImg(e, f, "المحضر")}</div>`).join("")}</div>` : e.sick_kind === "injury" && e.source === "supervisor" ? `<div class="warn" style="margin:6px 12px 0;">مفيش صورة المحضر</div>` : ""}`;
-const warnHtml = e => `${e.changed ? `<div class="warn">السطر اتعدل في الشيت بعد القرار — راجعه${changedHtml(e)}<div style="margin-top:4px;">«اعتماد» أو «رفض» بيتطبق على البيانات الجديدة دي.</div></div>` : ""}
+// السطر اتمسح من الشيت بعد القرار، أو رجع بعد ما اترفض (محمود 31-12): المزامنة بترجّعه هنا والـ HR يقرر. لحد القرار الحالة زي ما هي
+const askGone = e => !!e.changed && !!e.deleted_in_sheet && !Object.keys(e.changed_data || {}).length;
+const askBack = e => !!e.changed && !!e.restored_in_sheet && !e.deleted_in_sheet && !Object.keys(e.changed_data || {}).length;
+const GONE_NOTE = "السطر اتمسح من شيت الشرقية";
+const goneHtml = e => askGone(e) ? `<div class="warn"><b>السطر ده اتمسح من الشيت بعد الاعتماد.</b> الحالة لسه محسوبة لحد ما تقرر: «إلغاء الحالة» لو كانت غلط، أو «سيبها زي ما هي».${isLeft(e) ? `<div style="margin-top:4px;">${esc(LEFT_NOTE)}</div>` : ""}</div>`
+  : `<div class="warn"><b>السطر ده رجع للشيت بعد ما الحالة اترفضت.</b> «اعتماد» لو صح، أو «سيبها مرفوضة».</div>`;
+const warnHtml = e => askGone(e) || askBack(e) ? goneHtml(e) : `${e.changed ? `<div class="warn">السطر اتعدل في الشيت بعد القرار — راجعه${changedHtml(e)}<div style="margin-top:4px;">«اعتماد» أو «رفض» بيتطبق على البيانات الجديدة دي.</div></div>` : ""}
 ${recNote(e) ? `<div class="warn" style="white-space:pre-line;">${esc(recNote(e))}</div>` : ""}
 ${e.deleted_in_sheet ? `<div class="warn">السطر اتمسح من الشيت</div>` : ""}${isDis(e) && e.status === "pending" ? `<div class="warn">لو آخر يوم اشتغله غير ${esc(dTxt(e.entry_date))}، عدّله من «تعديل» قبل الاعتماد.</div>` : ""}`;
 // ===== كل حالة سطر واحد (محمود 24-12) =====
@@ -870,13 +876,15 @@ function mustSee(e) {
 const canDecide = e => e.status === "pending" || !!e.changed;
 const btn = (c, k, e, t) => `<button class="btn ${c} small" data-${k}="${esc(e.id)}">${t}</button>`;
 function actHtml(e) {
+  if (askGone(e)) return btn("sec", "kp", e, "سيبها زي ما هي") + btn("danger", "rj", e, "إلغاء الحالة");
+  if (askBack(e)) return kindSel(e) + btn("ok", "ap", e, "اعتماد") + btn("sec", "kp", e, "سيبها مرفوضة");
   if (canDecide(e)) return kindSel(nowOf(e)) + btn("ok", "ap", e, needsClient(nowOf(e)) ? "موافقة ← للعميل" : "اعتماد") + btn("sec", "ed", e, "تعديل") + btn("danger", "rj", e, "رفض");
   if (e.status === "client_wait" && e.type === "sick") return `<label class="sa">الأيام المعتمدة<input type="number" min="0" max="${esc(e.days)}" value="${esc(e.days)}" data-sa="${esc(e.id)}"></label>` + btn("ok", "sok", e, "سجّل رد العميل") + btn("danger", "back", e, "رجّعها لتيما");
   if (e.status === "client_wait") return btn("ok", "cok", e, "العميل وافق") + btn("sec", "ced", e, "وافق بمدة تانية") + btn("danger", "crj", e, "العميل رفض") + btn("danger", "back", e, "رجّعها لتيما");
   return btn("danger", "back", e, "رجّعها مستنية");
 }
 const noteIn = (e, t) => `<input aria-label="${t}" placeholder="${t}" data-note="${esc(e.id)}">`;
-const formHtml = e => canDecide(e) ? sickFields(nowOf(e)) + noteIn(e, "ملاحظة (إجبارية لو هترفض)")
+const formHtml = e => askGone(e) ? noteIn(e, "ملاحظة (اختياري)") : canDecide(e) ? sickFields(nowOf(e)) + noteIn(e, "ملاحظة (إجبارية لو هترفض)")
   : e.status === "client_wait" ? noteIn(e, "ملاحظة العميل (إجبارية لو رفض)") : "";
 function lineHtml(e) {
   const open = OPEN_L.has(e.id), busy = VIEW || EDIT === e.id || CEDIT === e.id, pics = ["image", ...MAHDAR].filter(f => hasImg(e, f)).length;
@@ -1047,6 +1055,7 @@ $("list").onclick = async e => {
     if (!f || !t || t < f) return show($("msg"), "err", "التواريخ مش مظبوطة.");
     return save(ev, clientUpd(ev, "approved", f, t, note), "اتسجل إن العميل وافق بالمدة الجديدة.");
   }
+  if (ds.kp) { const k = ALL.find(x => x.id === ds.kp); return k && save(k, { changed: false }, k.status === "rejected" ? "فضلت مرفوضة." : "فضلت زي ما هي."); }
   const id = ds.ap || ds.rj || ds.back || ds.cok || ds.crj || ds.sok; if (!id) return;
   const u = auth.currentUser, note = document.querySelector(`[data-note="${id}"]`)?.value.trim() || "";
   const ev = ALL.find(x => x.id === id);
@@ -1064,6 +1073,10 @@ $("list").onclick = async e => {
   }
   if (ds.cok) return save(ev, clientUpd(ev, "approved", ev.from, ev.to, note), "اتسجل إن العميل وافق.");
   if (ds.crj) { if (!note) { askIn(id, "note"); return show($("msg"), "err", `اكتب سبب رفض العميل لـ ${ev.name} في الخانة اللي اتفتحت تحت اسمه، ودوس تاني.`); } if (!(await ask(`تسجل إن العميل رفض ${ev.name}؟`, { ok: "العميل رفض", danger: true }))) return; return save(ev, clientUpd(ev, "rejected", "", "", note), "اتسجل إن العميل رفض."); }
+  if (ds.rj && askGone(ev)) {
+    if (!(await ask(`تلغي ${tyTxt(ev)} ${ev.name}${ev.from ? ` من ${dTxt(ev.from)} لحد ${dTxt(ev.to)}` : ""}؟\nهتبقى «مرفوض» ومش هتتحسب.${isLeft(ev) ? "\n\n" + LEFT_NOTE : ""}`, { ok: "إلغاء الحالة", danger: true }))) return;
+    return save(ev, { status: "rejected", note: note || GONE_NOTE, decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(), changed: false }, "اتلغت.");
+  }
   if (ds.rj) {
     if (!note) {
       askIn(id, "note"); return show($("msg"), "err", `اكتب سبب رفض ${ev.name} في الخانة اللي اتفتحت تحت اسمه، ودوس «رفض» تاني.`);

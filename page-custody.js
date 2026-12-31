@@ -99,16 +99,16 @@ function openSite() {
   stopWatch();
   document.body.classList.toggle("store", $("site").value === STORE);
   if ($("site").value === STORE) return openStore();
-  S.site = $("site").value; S.cycle = null; S.roster = []; S.docs = {}; S.stock = []; S.removals = {}; S.leavers = {}; S.plan = {};
+  S.site = $("site").value; S.cycle = null; S.roster = []; S.docs = {}; S.stock = []; S.removals = {}; S.leavers = {}; S.plan = {}; S.got = {};
   const site = S.site; planOf(site).then(p => { if (S.site === site) { S.plan = p; render(); } });
   hide($("w-msg")); hide($("cy-msg"));
   $("cy-start").value = ""; S.cyAuto = "";   // الشهر المقترح للدورة يتحسب لكل فرع من جديد (مايفضلش من الفرع اللي قبله)
   render();
   const err = what => e => show($("w-msg"), "err", "مقدرتش أقرا " + what + ": " + (e.code === "permission-denied" ? "مفيش صلاحية" : e.message));
   S.unsubs.push(onSnapshot(doc(db, "custody_cycles", S.site), snap => { S.cycle = snap.exists() ? snap.data() : null; render(); }, err("الدورة")));
-  S.unsubs.push(onSnapshot(doc(db, "rosters", S.site), snap => { S.roster = snap.exists() ? (snap.data().workers || []) : []; render(); }, err("كشف الفرع")));
+  S.unsubs.push(onSnapshot(doc(db, "rosters", S.site), snap => { S.roster = snap.exists() ? (snap.data().workers || []) : []; S.got.roster = true; render(); }, err("كشف الفرع")));
   S.unsubs.push(onSnapshot(query(collection(db, "custody"), where("site", "==", S.site)), snap => {
-    S.docs = {}; snap.forEach(d => S.docs[d.id] = d.data()); render();
+    S.docs = {}; snap.forEach(d => S.docs[d.id] = d.data()); S.got.docs = true; render();
   }, err("العهد")));
   S.unsubs.push(onSnapshot(query(collection(db, "custody_stock"), where("site", "==", S.site)), snap => {
     S.stock = []; snap.forEach(d => S.stock.push(d.data())); render();
@@ -266,11 +266,8 @@ function render() {
       }).join("");
 
   // اللي خرجوا ومعاهم عهدة الدورة دي
-  const inRoster = new Set(S.roster.map(w => String(w.nid)));
   // اللي المحاسب أكد خصمه بيتشال من القايمة. القطعة بتفضل خارجة من المخزون (stockOf بيحسب كل اللي مارجعش) — فمابتتخصمش مرتين.
-  const out = cy ? Object.values(S.docs).filter(d => !inRoster.has(String(d.nid)) && IT.some(i => hasItem(d.nid, i.id))) : [];
-  const isDed = (d, i) => !!d.issues?.[key(i.id)]?.deducted_at;
-  const gone = out.filter(d => IT.some(i => hasItem(d.nid, i.id) && !isDed(d, i)));
+  const out = leftOut(), gone = leftNow();
   const ded = S.canDeduct ? out.filter(d => IT.some(i => hasItem(d.nid, i.id) && isDed(d, i))) : [];
   $("left-card").classList.toggle("hidden", !gone.length && !ded.length);
   $("left-acc")?.classList.toggle("hidden", !S.canDeduct);
@@ -295,6 +292,15 @@ function render() {
     }).join("");
   }
 }
+
+// اللي خرجوا ومعاهم حاجة من الدورة الحالية (leftOut)، واللي لسه ماتخصمش عليهم منهم (leftNow) — للكارت ولتنبيه بداية الدورة
+const isDed = (d, i) => !!d.issues?.[key(i.id)]?.deducted_at;
+function leftOut() {
+  if (!S.cycle) return [];
+  const inRoster = new Set(S.roster.map(w => String(w.nid)));
+  return Object.values(S.docs).filter(d => !inRoster.has(String(d.nid)) && itemsOf(S.site).some(i => hasItem(d.nid, i.id)));
+}
+const leftNow = () => leftOut().filter(d => itemsOf(S.site).some(i => hasItem(d.nid, i.id) && !isDed(d, i)));
 
 // الخصم للي خروجه معتمد من الـ HR (site_leavers) — نفس شرط الـ Rules. الأدمن كمان للي «مش في الكشف» ومالوش طلب مستني.
 const canDed = d => !!S.leavers[d.nid] || (S.admin && !S.removals[d.code]);
@@ -426,7 +432,10 @@ $("cy-go").onclick = async () => {
   if (S.cycle && ym(new Date()) <= S.cycle.end) return show($("st-msg"), "err", `الدورة الحالية لسه لحد ${monthAr(S.cycle.end)} — الجاية تتبدأ من أول ${monthAr(addMonths(S.cycle.end, 1))}.`);
   if (S.cycle && start > ym(new Date())) return show($("st-msg"), "err", "شهر البداية لسه ماجاش — اختار الشهر الحالي أو اللي قبله.");
   if (S.cycle && start <= S.cycle.end) return show($("st-msg"), "err", `الدورة الحالية لسه لحد ${monthAr(S.cycle.end)} — الجديدة لازم تبدأ بعدها.`);
-  if (!await ask(`تبدأ دورة ${S.site}: ${monthAr(start)} ← ${monthAr(end)}؟\nكل العمال هيبقوا «ما استلموش» في الدورة الجديدة.`, { ok: "ابدأ الدورة" })) return;
+  if (S.cycle && !(S.got?.roster && S.got?.docs)) return show($("st-msg"), "err", "بيانات الفرع لسه بتتحمّل — استنى ثانية ودوس تاني.");
+  // اللي خرجوا ولسه ماتخصمش عليهم بيخرجوا من القايمة والإيميل مع الدورة الجديدة: تنبيه بالعدد والأسامي (محمود 31-12)
+  const owe = leftNow().map(d => d.name), warn = owe.length ? `\n\nتنبيه: ${owe.length} خرجوا ومعاهم عهدة الدورة دي ولسه ماتخصمش عليهم، ومش هيظهروا في القايمة ولا الإيميل بعد البداية:\n${owe.slice(0, 15).join("، ")}${owe.length > 15 ? ` و${owe.length - 15} غيرهم` : ""}` : "";
+  if (!await ask(`تبدأ دورة ${S.site}: ${monthAr(start)} ← ${monthAr(end)}؟\nكل العمال هيبقوا «ما استلموش» في الدورة الجديدة.${warn}`, { ok: owe.length ? "ابدأ الدورة برضه" : "ابدأ الدورة", danger: !!owe.length })) return;
   try {
     await setDoc(doc(db, "custody_cycles", S.site), { site: S.site, start, end, started_by: S.user.uid, started_at: serverTimestamp() });
     show($("st-msg"), "ok", "الدورة اتبدأت.");
@@ -665,7 +674,10 @@ else $("rep-log").onclick = async () => {
         if (skip) return;   // نقل مستني الـ HR = العهدة هتتنقل معاه، مش خروج
         ITEMS.forEach(i => {
           const k = d.cycle.start + "__" + i.id, e = c.issues?.[k], lg = byKey[c.nid + "|" + k] || [], last = lg[lg.length - 1];
-          if (!e && !lg.length) return;
+          // اتخصم عليه ورجع الشغل: السيرفر نقل الصنف القديم لمفتاح ded وخد طقم جديد (محمود 31-12) — الخصم القديم بسطر لوحده
+          const deds = Object.entries(c.issues || {}).filter(([x]) => x.startsWith(d.cycle.start + "__ded") && x.endsWith("__" + i.id)).map(([, v]) => v);
+          deds.forEach(v => rows.push([c.name, c.code, i.ar, "تم الخصم (قبل ما يرجع)", v.deducted_at || "", v.deducted_by || "", exitDate || "—", why, "", v.at || "", v.by || "", c.nid, c.job, d.site]));
+          if (!e && (!lg.length || deds.length)) return;
           let given, giver, state, chAt = "", chBy = "";
           if (e) {
             given = e.at || ""; giver = e.by || "";
