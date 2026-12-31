@@ -12,7 +12,7 @@ const DAYS_SHOWN = 14;
 const PAGE = 20;
 const COUNT_EVERY_MS = 10 * 60 * 1000;      // تحديث رقم الجرس كل 10 دقايق (والصفحة مفتوحة)
 const MAX_FILE = 800000;                    // حد المرفق بعد التحويل (الـ Rules: أقل من 820 ألف)
-const STAFF_ROLES = ["admin", "hr", "accountant", "viewer", "supervisor"];
+const STAFF_ROLES = ["admin", "hr", "accountant", "viewer", "supervisor", "insurance"];   // insurance (31-12): الاستمارة المرتدة بتوصله على الجرس
 // المواقع اللي ينفع تتختار في «مشرفين مواقع معينة» — نفس SUP_SITES في shared.js + الحساب المشترك (الشرقية)
 const SHARED_SITE = "الشرقية للدخان";
 let SITES = [];
@@ -391,6 +391,7 @@ function labelOf(a) {
   // HR والمحاسب من غير فروع = كل الفروع (زي لوحة الحسابات)
   if (a.role === "hr") return "HR" + n + ` (${s || "كل الفروع"})`;
   if (a.role === "accountant") return "محاسب" + n + ` (${s || "كل الفروع"})`;
+  if (a.role === "insurance") return "موظف التأمينات" + n;
   if (a.regional) return "الاقليمى" + n + (s ? ` (${s})` : "");
   return "مشرف " + (s || "الشرقية") + n;
 }
@@ -398,7 +399,7 @@ function recipients(st, target, tsites, senderUid) {
   const sup = a => a.role === "supervisor";
   const onSite = a => sup(a) && ((a.sites || []).some(s => tsites.includes(s)) || (!(a.sites || []).length && tsites.includes(SHARED_SITE)));
   const pick = {
-    all: () => true,
+    all: a => a.role !== "insurance",   // «الكل» = الإدارة والمشرفين زي الأول؛ موظف التأمينات بيتبعتله بالاسم
     supervisors: a => sup(a) && !a.regional,
     sites: onSite,
     regionals: a => a.regional,

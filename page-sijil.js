@@ -1,5 +1,5 @@
 // page-sijil.js — سكريبت صفحة sijil.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
-import { dTxt, db, auth, enDigits, actorEmail, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, serverTimestamp, onAuthStateChanged, canOpen, ask, SUP_SITES } from './shared.js?v=20261126a';
+import { dTxt, db, auth, enDigits, actorEmail, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, updateDoc, serverTimestamp, onAuthStateChanged, canOpen, ask, SUP_SITES } from './shared.js?v=20261126a';
 import * as FORCE from './force.js?v=20261206a';   // طلبات القوة (الخطوة 6)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
@@ -186,7 +186,7 @@ $("q").addEventListener("input", () => { if ($("q").value.trim()) { TILE = null;
 ["f-co", "f-site", "f-ty"].forEach(id => $(id).addEventListener("input", () => render()));
 ["f-st", "f-soc", "f-hl"].forEach(id => $(id).addEventListener("change", () => { TILE = null; render(); }));
 $("more").onclick = () => { SHOW += PAGE; render(true); };
-$("refresh").onclick = () => { Promise.all([load(true), loadNoCard()]).then(() => render()); loadMails(); };   // ب5: «تحديث» = السجل كله من جديد
+$("refresh").onclick = () => { Promise.all([load(true), loadNoCard()]).then(() => render()); loadMails(); loadErrs(); };   // ب5: «تحديث» = السجل كله من جديد
 
 // ===== كارت العامل (بيقرا السجل كامل بتاريخه — قراية واحدة) =====
 const HK = { hire: "تعيين", leave: "خروج", change: "تغيير", insurance: "تأمين" };
@@ -406,6 +406,7 @@ $("ins-save").onclick = async () => {
       + (mail && bad ? `\n${fmt(bad)} ماتسجلوش من الطلب ده (كانوا بالأحمر).` : ""));
     INS.rows = []; INS.mail = null; $("ins-prev").classList.add("hidden");
     if (mail) loadMails();
+    if (n) setTimeout(loadErrs, 20000);   // لو السيرفر رفض حركة منهم تظهر لوحدها
   } catch (err) { show($("ins-msg"), "err", `اتحفظ ${fmt(n)} ووقف: ` + (err.code === "permission-denied" ? "مش مسموح (يمكن فيه عامل مش من فروعك)." : err.message)); }
   $("ins-save").disabled = false;
 };
@@ -455,6 +456,35 @@ $("im-list").onclick = async e => {
   }
 };
 
+// ===================== حركات التأمين اللي السيرفر رفضها (31-12) =====================
+// الحركة بتتبعت معتمدة (من الشيت أو من طلب ميتلايف) والسيرفر بيسجّلها. لو رفضها كانت بتفضل «خطأ» من غير ما تظهر في أي شاشة.
+// «قفل» = الأدمن شافها (الطلب بيبقى «مرفوض»). الإعادة برفع السطر من جديد: القواعد بتمنع الأدمن يعتمد طلب هو اللي باعته
+let IE = [];
+async function loadErrs() {
+  if (S.role !== "admin") return;
+  const box = $("ie-list");
+  try { const q = await getDocs(query(collection(db, "worker_events"), where("kind", "==", "insurance"), where("status", "==", "error")));
+    IE = q.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.error_at?.toMillis?.() || 0) - (a.error_at?.toMillis?.() || 0)); }
+  catch (e) { IE = []; $("ie-box").classList.remove("hidden"); box.innerHTML = `<span class="st-no">مش قادر أقرا الحركات المرفوضة: ${esc(e.code === "permission-denied" ? "مش مسموح للحساب ده" : e.message)}</span>`; return; }
+  $("ie-box").classList.toggle("hidden", !IE.length); $("ie-n").classList.toggle("hidden", !IE.length); $("ie-n").textContent = IE.length === 1 ? "حركة مرفوضة" : IE.length === 2 ? "حركتين مرفوضين" : `${fmt(IE.length)} ${IE.length <= 10 ? "حركات" : "حركة"} مرفوضة`;
+  box.innerHTML = IE.map(e => `<div class="im" data-ie="${esc(e.id)}"><div class="t"><b>${esc(e.name || e.code)}</b> <span class="muted">${esc(e.code)}</span> <span class="pill im-bad">${esc(INS_H[e.ins]?.[e.move] || "حركة تأمين")}</span>
+      <div class="muted">${esc(["بتاريخ " + dTxt(e.date), e.site, e.note, "اتبعتت " + dOf(e.created_at)].filter(Boolean).join(" — "))}</div><div class="warn">السيرفر: ${esc(e.error || "خطأ")}</div></div>
+      <div class="b"><button class="btn small sec" data-ie-close>قفل</button></div></div>`).join("");
+}
+$("ie-list").onclick = async ev => {
+  const e = ev.target.closest("[data-ie-close]") && IE.find(x => x.id === ev.target.closest("[data-ie]")?.dataset.ie); if (!e) return;
+  if (!await ask(`قفل حركة ${e.name || e.code}؟\nالحركة دي مش هتتسجل في السجل. لو لسه مارفعتهاش من جديد، ارفعها الأول.`, { ok: "اقفلها", danger: true })) return;
+  const u = auth.currentUser;
+  try { await updateDoc(doc(db, "worker_events", e.id), { status: "rejected", decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp(), decision_note: "اتقفلت من صفحة السجل" }); loadErrs(); }
+  catch (err) { show($("ins-msg"), "err", "ماتقفلتش: " + (err.code === "permission-denied" ? "مش مسموح، أو الحركة حالتها اتغيرت — دوس «تحديث»." : err.message)); }
+};
+// لينك من الإيميل اليومي: sijil.html?tab=metlife (طلبات ميتلايف) أو inserr (الحركات المرفوضة)
+function openInsTab() {
+  const el = { metlife: "im-box", inserr: "ie-box" }[new URLSearchParams(location.search).get("tab")]; if (!el) return;
+  const d = document.querySelector("#ins-card details.fold"); if (d) d.open = true;
+  ($(el).classList.contains("hidden") ? $("ins-card") : $(el)).scrollIntoView({ block: "start" });
+}
+
 // ===== الدخول =====
 // الدخول والخروج: من shared.js (نفس الكود في كل صفحات الإدارة — ت4)
 wireStaffLogin();
@@ -469,7 +499,8 @@ onAuthStateChanged(auth, async user => {
   if (S.scoped) $("scope-note").textContent = "حسابك ليه الفروع دي بس: " + S.scoped.join("، ") + ".";
   $("who").textContent = S.role === "admin" ? "ادمن" : user.email; $("app").classList.remove("hidden");
   $("ins-card").classList.toggle("hidden", !["admin", "hr"].includes(S.role));
-  loadMails();
+  const ins = Promise.all([loadMails(), loadErrs()]);
   await Promise.all([load(false), loadNoCard()]);
   render(); openUrlTab();
+  await ins; openInsTab();
 });

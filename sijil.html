@@ -163,7 +163,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 
     <!-- ===== تحديث التأمين (الأدمن و HR) ===== -->
     <div class="card hidden" id="ins-card">
-      <details class="fold" data-fold="ins"><summary><h2>تحديث التأمين</h2><span class="pill im-ready hidden" id="im-n"></span></summary>
+      <details class="fold" data-fold="ins"><summary><h2>تحديث التأمين</h2><span class="pill im-ready hidden" id="im-n"></span><span class="pill im-bad hidden" id="ie-n"></span></summary>
       <details class="why"><summary>الشرح</summary><p class="muted">نزّل الشيت (فاضي، أو «كشف المطلوب» متملي بالعمال اللي محتاجين إضافة / حذف)، املاه بعد ما الحركة تتسجل
         (مكتب التأمينات للاجتماعي، وإيميل ميتلايف للصحي)، وارفعه. هتشوف المقارنة قبل الحفظ، وبعد الحفظ السجل بيتحدّث خلال ثواني:
         حالة التأمين والرقم التأميني / الـ CRT والتواريخ، و«المطلوب» بيتشال منه. كل حركة بتتسجل في تاريخ العامل باسمك.<br>
@@ -179,6 +179,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
         <a class="btn sec small" href="templates/health-insurance.xlsx" download="تأمين صحي - إضافة وحذف.xlsx">الشيت فاضي</a>
         <button class="btn sec small" data-need="health">كشف المطلوب (إضافة / حذف)</button>
         <label class="btn small" style="display:inline-flex;align-items:center;">رفع الشيت<input type="file" accept=".xlsx,.xls" data-up="health" class="hidden"></label>
+      </div>
+      <div id="ie-box" class="hidden" style="margin-top:14px;">
+        <h3 style="font-size:14px;font-weight:600;">حركات تأمين السيرفر رفضها</h3>
+        <p class="muted" style="font-size:12px;">الحركات دي ماتسجلتش في السجل. صلّح السبب وارفع السطر من جديد، وبعدها دوس «قفل».</p>
+        <div id="ie-list"></div>
       </div>
       <div id="im-box" class="hidden" style="margin-top:14px;">
         <div class="row" style="align-items:baseline;gap:8px;"><h3 style="font-size:14px;font-weight:600;">طلبات ميتلايف من الإيميل</h3><span class="muted" id="im-at" style="font-size:12px;"></span></div>
@@ -210,7 +215,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="wm" class="hidden"><div class="box" id="wm-box"></div></div>
 
-<script type="module" src="page-sijil.js?v=20261227a"></script>
+<script type="module" src="page-sijil.js?v=20261231a"></script>
 <script src="sw-reg.js"></script>
 </body>
 </html>
