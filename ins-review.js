@@ -48,7 +48,7 @@ function render() {
 }
 // كارت مقفول: سطر واحد فيه الاسم والتاريخ والزراير، والصورة والبيانات بيتفتحوا من «الصورة» — نفس شكل المرضي والإجازات والاستقالات (page-hr.js — lineHtml)
 function card(f) {
-  const kv = [["الاسم", f.name], ["الرقم القومي", f.nid], ["الرقم التأميني", f.no], [f.form === "s1" ? "تاريخ الدخول" : "تاريخ الخروج", dTxt(f.date)], ...(f.form === "s1" ? [["الأجر التأميني", f.wage]] : []), ["رقم الوارد", f.in_no], ["تاريخ الوارد", dTxt(f.in_date)],
+  const kv = [["الاسم", f.name], ["الرقم القومي", f.nid], ["الرقم التأميني", f.no], [f.form === "s1" ? "تاريخ الدخول" : "تاريخ الخروج", dTxt(f.date)], ...(f.form === "s1" ? [["الأجر التأميني", f.wage], ["الوظيفة التأمينية", f.ins_job || "مش مكتوبة"], ...(f.job ? [["الوظيفة الفعلية", f.job]] : [])] : []), ["رقم الوارد", f.in_no], ["تاريخ الوارد", dTxt(f.in_date)],
     ["الموقع", BR[f.site] || f.site || f.branch], ...(f.note ? [["ملاحظة", f.note]] : []), ["بعتها", [f.by_email, dTxt(f.sent_at, { time: true })].filter(Boolean).join(" ")], ...(f.decided_email && f.status !== "pending" ? [["القرار", f.decided_email + " " + dTxt(f.decided_at, { time: true })]] : [])];
   const open = S.open.has(f.id), dis = S.busy === f.id ? " disabled" : "", [c, t] = f.status === "pending" && !f.checked ? ["g", "السيرفر بيراجعها…"] : ST[f.status] || ["g", f.status];
   return `<div class="ev lv" data-id="${esc(f.id)}"><div class="ln">
@@ -109,7 +109,7 @@ async function click(e) {
 // ===== تصدير الإكسيل (محمود 30-12: زي «أكواد جديدة») =====
 // تم اعتماده بس، بشهر الاعتماد (ym_done — السيرفر بيكتبه) ثم اليوم. ملف واحد: صفحة س1 وصفحة س6
 const serial = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 + 25569 : null; };
-const COLS = f => [["الكود", 10, "code"], ["الرقم القومى", 17, "nid", "t"], ["الاسم", 32, "name"], ["الموقع", 20, "site"], ["الرقم التأميني", 15, "no", "t"], [f === "s1" ? "تاريخ الدخول" : "تاريخ الخروج", 13, "date", "d"], ...(f === "s1" ? [["الأجر التأميني", 13, "wage"]] : []),
+const COLS = f => [["الكود", 10, "code"], ["الرقم القومى", 17, "nid", "t"], ["الاسم", 32, "name"], ["الموقع", 20, "site"], ["الرقم التأميني", 15, "no", "t"], [f === "s1" ? "تاريخ الدخول" : "تاريخ الخروج", 13, "date", "d"], ...(f === "s1" ? [["الأجر التأميني", 13, "wage"], ["الوظيفة التأمينية", 20, "ins_job"]] : []),
   ["رقم الوارد", 12, "in_no", "t"], ["تاريخ الوارد", 13, "in_date", "d"], ["تاريخ الاعتماد", 13, "ok", "d"], ["اعتمده", 26, "decided_email"], ["كتبها", 26, "by_email"], ["ملاحظة", 30, "note"]];
 async function exportXl() {
   const say = (t, x) => { const el = $("ix-msg"); el.className = "msg show " + t; el.textContent = x; };

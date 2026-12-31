@@ -92,9 +92,9 @@ export function ficheOf(e, nw) {
   return nw.fiche ? "ok" : nw.fiche_exception ? "exception" : "missing";
 }
 // حركة تأمين من شيت الـ HR (صفحة السجل): بتدخل معتمدة على طول
-export function insuranceEvent(a, { branch, site, code, name, nid, ins, move, date, num, wage, note }) {
+export function insuranceEvent(a, { branch, site, code, name, nid, ins, move, date, num, wage, job, note }) {
   return { kind: "insurance", status: "approved", source: "page", branch, site: site || "", code, name: name || "", nid, ins, move, date,
-    ...(num ? (ins === "social" ? { no: num } : { crt: num }) : {}), ...(wage ? { wage } : {}), ...(note ? { note } : {}),
+    ...(num ? (ins === "social" ? { no: num } : { crt: num }) : {}), ...(wage ? { wage } : {}), ...(job && ins === "social" && move === "in" ? { ins_job: job } : {}), ...(note ? { note } : {}),
     ...stamp(a), decided_by: a.uid, decided_email: a.email, decided_at: a.ts };
 }
 // وصف الطلب في الرسايل: «خروج» أو «النوع ← يومية، الموقع ← دمنهور»

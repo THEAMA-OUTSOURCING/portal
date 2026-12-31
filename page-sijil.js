@@ -1,6 +1,6 @@
 // page-sijil.js — سكريبت صفحة sijil.html (اتنقل من جوه الصفحة لملف لوحده عشان الـ CSP تمنع أي سكريبت مكتوب جوه الـ HTML)
 import { dTxt, db, auth, enDigits, actorEmail, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, updateDoc, serverTimestamp, onAuthStateChanged, canOpen, ask, SUP_SITES } from './shared.js?v=20261126a';
-import * as FORCE from './force.js?v=20261206a';   // طلبات القوة (الخطوة 6)
+import * as FORCE from './force.js?v=20261231d';   // طلبات القوة (الخطوة 6)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; }
 const fmt = n => Number(n).toLocaleString("en-US");   // أرقام إنجليزي في كل البوابة
@@ -33,17 +33,17 @@ const FIELDS = ["code", "portal_code", "nid", "name", "phone", "birth", "company
 function slim(d) {
   const x = d.data(), o = { id: d.id };
   for (const k of FIELDS) if (x[k] != null && x[k] !== "") o[k] = x[k];
-  o.s = { state: x.social?.state || "", no: x.social?.no || "", since: x.social?.since || "", out: x.social?.out || "" };
+  o.s = { state: x.social?.state || "", no: x.social?.no || "", since: x.social?.since || "", out: x.social?.out || "", job: x.social?.job || "" };
   o.h = { eligible: x.health?.eligible !== false, state: x.health?.state || "", crt: x.health?.crt || "", since: x.health?.since || "", deleted: x.health?.deleted || "" };
   o.u = x.updated_at?.toMillis?.() || 0;
   return o;
 }
 function loadCache() {
-  try { const c = JSON.parse(STORE?.getItem(cacheKey()) || "null"); if (c && c.v === 1 && Date.now() - (c.full_at || 0) < CACHE_MAX_MS) return c; } catch (e) {}
+  try { const c = JSON.parse(STORE?.getItem(cacheKey()) || "null"); if (c && c.v === 2 && Date.now() - (c.full_at || 0) < CACHE_MAX_MS) return c; } catch (e) {}
   return null;
 }
 function saveCache(maxU, fullAt) {
-  try { STORE?.setItem(cacheKey(), JSON.stringify({ v: 1, at: Date.now(), full_at: fullAt, maxU, rows: [...S.all.values()] })); } catch (e) {}   // لو المساحة مش كفاية: من غير حفظ
+  try { STORE?.setItem(cacheKey(), JSON.stringify({ v: 2, at: Date.now(), full_at: fullAt, maxU, rows: [...S.all.values()] })); } catch (e) {}   // لو المساحة مش كفاية: من غير حفظ
 }
 async function load(full) {
   show($("msg"), "info", "بيحمّل السجل…");
@@ -83,6 +83,7 @@ const hlTxt = r => hlOk(r) ? (hlNA(r) ? "مؤمن (مش مستحق)" : "مؤمن
 const cls = t => /^مؤمن$/.test(t) ? "st-ok" : /مش مستحق/.test(t) ? "st-na" : "st-no";
 const active = r => r.status === "شغال";
 const blank = v => !String(v ?? "").trim();
+const noJob = r => active(r) && socOk(r) && blank(r.s.job);   // الوظيفة المكتوبة في س1 (ممكن تختلف عن الفعلية) لسه مش متسجلة
 
 // التقارير السريعة: اسم + شرط + الفلاتر اللي بتتحط
 const TILES = [
@@ -100,6 +101,7 @@ const TILES = [
   // نفس شروط الكروت التلاتة في التقرير الأسبوعي (weekly_record_gaps)
   { t: "شغالين من غير تاريخ تعيين", key: "nohire", f: r => active(r) && blank(r.hire_date), set: { st: "شغال", soc: "", hl: "" } },
   { t: "شغالين من غير رقم تليفون", key: "nophone", f: r => active(r) && blank(r.phone), set: { st: "شغال", soc: "", hl: "" } },
+  { t: "مؤمن اجتماعي من غير وظيفة تأمينية", key: "nojob", f: r => noJob(r), set: { st: "شغال", soc: "مؤمن", hl: "" } },
   { t: "مؤمن اجتماعي من غير رقم تأميني", key: "nosno", f: r => active(r) && socOk(r) && blank(r.s.no), set: { st: "شغال", soc: "مؤمن", hl: "" } },
 ];
 // اللي مالهمش كارنيه: السيرفر بيحسبهم مع التقرير الأسبوعي (daily_report.py — الـ Rules قافلة قايمة الكارنيهات على كل الحسابات)،
@@ -219,7 +221,7 @@ $("list").onclick = async e => {
   const moves = (x.history || []).slice().reverse();   // السيرفر بيضيف في الآخر، فالمعكوس = الأحدث تسجيلاً فوق
   const hist = moves.map((h, i) => {
     const what = h.kind === "change" ? Object.entries(h.to || {}).map(([k, v]) => `${FL[k] || esc(k)}: ${val((h.from || {})[k])} ← ${val(v)}`).join("، ")
-      : h.kind === "leave" ? esc(h.reason || "") : h.kind === "insurance" ? esc(INS_H[h.ins]?.[h.move] || "") : h.rehire ? "رجع بكوده" : "";
+      : h.kind === "leave" ? esc(h.reason || "") : h.kind === "insurance" ? esc([INS_H[h.ins]?.[h.move], h.ins_job && "الوظيفة التأمينية " + h.ins_job].filter(Boolean).join(" — ")) : h.rehire ? "رجع بكوده" : "";
     return `<li><b>${HK[h.kind] || esc(h.kind)}</b>${what ? " — " + what : ""}${h.on ? ` — <span style="white-space:nowrap">${HON[h.kind] || "بتاريخ"} ${esc(dTxt(h.on))}</span>` : ""}
       <div class="muted"><span data-rec="${i}"></span>${h.by_email ? `<span>${esc(h.by_email)}</span>` : ""}</div></li>`;
   }).join("");
@@ -228,7 +230,7 @@ $("list").onclick = async e => {
       ["الشركة", esc(r.company) + (r.group ? " — " + esc(r.group) : "")], ["الموقع", esc(r.site)], ["الوظيفة", esc(r.job)], ["النوع", esc(r.type)],
       ["الحالة", esc(r.status) + (r.left_date ? " من " + esc(dTxt(r.left_date)) : "") + (r.left_reason ? " — " + esc(r.left_reason) : "")], ["تاريخ التعيين", esc(dTxt(r.hire_date))],
       ["بلاك ليست", r.blacklist ? `<span class="st-no">${esc(x.blacklist_reason || "أيوه")}</span>` : ""]])}
-    <div class="sec"><h3>التأمين الاجتماعي — <span class="${cls(so)}">${esc(so)}</span></h3>${kv([["الرقم التأميني", esc(r.s.no)], ["من", esc(r.s.since)], ["خروج", esc(r.s.out)]])}</div>
+    <div class="sec"><h3>التأمين الاجتماعي — <span class="${cls(so)}">${esc(so)}</span></h3>${kv([["الرقم التأميني", esc(r.s.no)], ["الوظيفة التأمينية", esc(r.s.job) || (noJob(r) ? `<span class="muted">لسه مش متسجلة</span>` : "")], ["من", esc(r.s.since)], ["خروج", esc(r.s.out)]])}</div>
     <div class="sec"><h3>التأمين الصحي — <span class="${cls(he)}">${esc(he)}</span></h3>${kv([["CRT", esc(r.h.crt)], ["من", esc(r.h.since)], ["اتحذف", esc(r.h.deleted)]])}</div>
     ${r.todo ? `<div class="sec"><h3>المطلوب</h3><p>${esc(r.todo)}</p></div>` : ""}
     ${(x.notes || []).length ? `<div class="sec"><h3>ملاحظات</h3><p class="muted">${esc(x.notes.join("، "))}</p></div>` : ""}
@@ -244,12 +246,12 @@ $("exp").onclick = () => {
   const { rows } = shown();
   if (!rows.length) return show($("msg"), "info", "مفيش حد في القايمة.");
   const head = ["الكود", "كود البوابة", "الرقم القومي", "الاسم", "التليفون", "الشركة", "المجموعة", "الموقع", "الوظيفة", "النوع", "الحالة",
-    "تاريخ التعيين", "آخر يوم شغل", "سبب الخروج", "اجتماعي", "الرقم التأميني", "اجتماعي من", "اجتماعي خروج", "صحي", "CRT", "صحي من", "صحي حذف", "المطلوب"];
+    "تاريخ التعيين", "آخر يوم شغل", "سبب الخروج", "اجتماعي", "الرقم التأميني", "اجتماعي من", "اجتماعي خروج", "الوظيفة التأمينية", "صحي", "CRT", "صحي من", "صحي حذف", "المطلوب"];
   const data = [head, ...rows.map(r => [r.code, r.portal_code || "", r.nid, r.name, r.phone || "", r.company, r.group || "", r.site, r.job, r.type, r.status,
-    r.hire_date || "", r.left_date || "", r.left_reason || "", socTxt(r), r.s.no, r.s.since, r.s.out, hlTxt(r), r.h.crt, r.h.since, r.h.deleted, r.todo || ""])];
+    r.hire_date || "", r.left_date || "", r.left_reason || "", socTxt(r), r.s.no, r.s.since, r.s.out, r.s.job, hlTxt(r), r.h.crt, r.h.since, r.h.deleted, r.todo || ""])];
   const ws = XLSX.utils.aoa_to_sheet(data);
-  for (let i = 1; i < data.length; i++) for (const c of [2, 4, 15, 19]) { const a = XLSX.utils.encode_cell({ r: i, c }); if (ws[a]) { ws[a].t = "s"; ws[a].v = String(ws[a].v); ws[a].z = "@"; } }
-  ws["!cols"] = [9, 9, 16, 30, 13, 10, 10, 16, 18, 10, 7, 11, 11, 18, 10, 11, 11, 11, 12, 14, 11, 11, 34].map(w => ({ wch: w }));
+  for (let i = 1; i < data.length; i++) for (const c of [2, 4, 15, 20]) { const a = XLSX.utils.encode_cell({ r: i, c }); if (ws[a]) { ws[a].t = "s"; ws[a].v = String(ws[a].v); ws[a].z = "@"; } }
+  ws["!cols"] = [9, 9, 16, 30, 13, 10, 10, 16, 18, 10, 7, 11, 11, 18, 10, 11, 11, 11, 18, 12, 14, 11, 11, 34].map(w => ({ wch: w }));
   ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: data.length - 1, c: head.length - 1 } }) };
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, "السجل");
@@ -284,22 +286,33 @@ document.querySelectorAll("[data-need]").forEach(b => b.onclick = () => {
   const rows = [...S.all.values()].filter(r => canDecide(r)).map(r => {
     const t = String(r.todo || "");
     const mv = t.includes("إضافة " + key) ? T.in : t.includes("حذف " + key) ? T.out : "";
-    return mv ? [r.nid, r.portal_code || r.code, r.name, mv, "", ...(k === "social" ? ["", "", r.site] : ["", r.site])] : null;
+    return mv ? [r.nid, r.portal_code || r.code, r.name, mv, "", ...(k === "social" ? ["", "", "", r.site] : ["", r.site])] : null;
   }).filter(Boolean).sort((a, b) => a[3].localeCompare(b[3], "ar") || String(a[a.length - 1]).localeCompare(String(b[b.length - 1]), "ar"));
   if (!rows.length) return show($("ins-msg"), "info", "مفيش حد محتاج " + T.in + " أو " + T.out + ".");
-  const head = k === "social" ? ["الرقم القومي", "الكود", "الاسم", "الحركة", "التاريخ", "الرقم التأميني", "الأجر التأميني", "ملاحظات"]
+  needSheet(k, rows, "كشف المطلوب - " + (k === "social" ? "تأمين اجتماعي" : "تأمين صحي"));
+  show($("ins-msg"), "ok", `نزل ${fmt(rows.length)} عامل (العمود الأخير الموقع للمعلومة). كمّل التاريخ و${T.num}${k === "social" ? " والوظيفة التأمينية" : ""} وارفعه.`);
+});
+// المؤمن عليهم من غير وظيفة تأمينية: نفس شيت الاجتماعي بحركتهم المتسجلة، والناقص عمود الوظيفة بس (الرفع مابيغيّرش الرقم ولا التاريخ)
+$("need-job").onclick = () => {
+  const rows = [...S.all.values()].filter(r => noJob(r) && canDecide(r) && r.s.since).sort((a, b) => String(a.site).localeCompare(String(b.site), "ar") || String(a.name).localeCompare(String(b.name), "ar"))
+    .map(r => [r.nid, r.portal_code || r.code, r.name, "دخول", r.s.since, r.s.no, "", "", [r.site, r.job].filter(Boolean).join(" — ")]);
+  if (!rows.length) return show($("ins-msg"), "info", "مفيش حد ناقصه الوظيفة التأمينية.");
+  needSheet("social", rows, "ناقص الوظيفة التأمينية");
+  show($("ins-msg"), "ok", `نزل ${fmt(rows.length)} عامل (العمود الأخير الموقع والوظيفة الفعلية للمعلومة). املا «الوظيفة التأمينية» بس وارفعه — اللي تسيبه فاضي مابيتغيرش.`);
+};
+function needSheet(k, rows, name) {
+  const head = k === "social" ? ["الرقم القومي", "الكود", "الاسم", "الحركة", "التاريخ", "الرقم التأميني", "الأجر التأميني", "الوظيفة التأمينية", "ملاحظات"]
     : ["الرقم القومي", "الكود", "الاسم", "الحركة", "التاريخ", "CRT", "ملاحظات"];
-  const guide = k === "social" ? ["إجباري", "اختياري", "اختياري", "إجباري", "إجباري", "إجباري للدخول", "اختياري", "اختياري"]
+  const guide = k === "social" ? ["إجباري", "اختياري", "اختياري", "إجباري", "إجباري", "إجباري للدخول", "اختياري", "اختياري", "اختياري"]
     : ["إجباري", "اختياري", "اختياري", "إجباري", "إجباري", "إجباري للإضافة", "اختياري"];
   const data = [head, guide, ...rows];
   const ws = XLSX.utils.aoa_to_sheet(data);
   for (let i = 2; i < data.length; i++) { const a = XLSX.utils.encode_cell({ r: i, c: 0 }); ws[a].t = "s"; ws[a].z = "@"; }
-  ws["!cols"] = (k === "social" ? [17, 10, 30, 11, 13, 15, 13, 30] : [17, 10, 30, 11, 13, 16, 30]).map(w => ({ wch: w }));
+  ws["!cols"] = (k === "social" ? [17, 10, 30, 11, 13, 15, 13, 20, 30] : [17, 10, 30, 11, 13, 16, 30]).map(w => ({ wch: w }));
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, ws, "البيانات");
-  XLSX.writeFile(wb, `كشف المطلوب - ${k === "social" ? "تأمين اجتماعي" : "تأمين صحي"} - ${todayISO()}.xlsx`);
-  show($("ins-msg"), "ok", `نزل ${fmt(rows.length)} عامل (العمود الأخير الموقع للمعلومة). كمّل التاريخ و${T.num} وارفعه.`);
-});
+  XLSX.writeFile(wb, `${name} - ${todayISO()}.xlsx`);
+}
 // رفع الشيت ← مقارنة بالسجل
 document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () => {
   const f = inp.files[0], k = inp.dataset.up, T = INS_TXT[k]; inp.value = ""; if (!f) return;
@@ -310,7 +323,7 @@ document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () =>
     const hi = aoa.slice(0, 10).findIndex(r => r.some(v => String(v).trim() === "الرقم القومي") && r.some(v => String(v).trim() === "الحركة"));
     if (hi < 0) return show($("ins-msg"), "err", "مش لاقي عمود «الرقم القومي» و«الحركة» — استخدم شيت البوابة.");
     const H = aoa[hi].map(v => String(v).trim()), at = n => H.indexOf(n);
-    const iN = at("الرقم القومي"), iM = at("الحركة"), iD = at("التاريخ"), iNo = at(k === "social" ? "الرقم التأميني" : "CRT"), iW = at("الأجر التأميني"), iNote = at("ملاحظات"), iC = at("الكود");
+    const iN = at("الرقم القومي"), iM = at("الحركة"), iD = at("التاريخ"), iNo = at(k === "social" ? "الرقم التأميني" : "CRT"), iW = at("الأجر التأميني"), iJ = k === "social" ? at("الوظيفة التأمينية") : -1, iNote = at("ملاحظات"), iC = at("الكود");
     if (iD < 0 || iNo < 0) return show($("ins-msg"), "err", `الشيت ده مش شيت ${k === "social" ? "الاجتماعي" : "الصحي"} — ناقص عمود «التاريخ» أو «${T.num}».`);
     const items = [];
     aoa.slice(hi + 1).forEach((row, j) => {
@@ -320,11 +333,13 @@ document.querySelectorAll("[data-up]").forEach(inp => inp.onchange = async () =>
       const mvTxt = String(row[iM] || "").trim(), move = mvTxt === T.in ? "in" : mvTxt === T.out ? "out" : "";
       const date = isoOf(row[iD]), num = enDigits(String(row[iNo] ?? "")).trim().replace(/\.0$/, "");
       items.push({ line, nid, move, mvTxt, date, num, wage: iW >= 0 ? +enDigits(String(row[iW] || "")).replace(/[^\d.]/g, "") || null : null,
+        job: iJ >= 0 && move === "in" ? jobNorm(row[iJ]) : "",
         note: iNote >= 0 ? String(row[iNote] || "").trim().slice(0, 300) : "", code: iC >= 0 ? String(row[iC] || "").trim() : "" });
     });
     insPreview(k, items);
   } catch (err) { show($("ins-msg"), "err", "مش قادر أقرا الملف: " + err.message); }
 });
+const jobNorm = v => String(v ?? "").replace(/\u0640/g, "").replace(/[أإآ]/g, "ا").replace(/\s+/g, " ").trim();   // نفس إملاء السيرفر (record_events.py — ins_job)
 // المقارنة بالسجل: من الشيت أو من طلب ميتلايف اللي السيرفر قراه من الإيميل (mail)
 function insPreview(k, items, mail = null) {
   const T = INS_TXT[k];
@@ -335,7 +350,7 @@ function insPreview(k, items, mail = null) {
     const out = [], seen = new Map();
     items.forEach(it => {
       const { nid, move, date, num } = it, w = byNid.get(nid);
-      const x = { wage: null, note: "", code: "", info: "", ...it, w, err: "", warn: "", same: false };
+      const x = { wage: null, job: "", note: "", code: "", info: "", ...it, w, err: "", warn: "", same: false };
       if (nid.length !== 14) x.err = "الرقم القومي مش 14 رقم";
       else if (!w) x.err = "مش في السجل (يمكن مشي من زمان — قايمة الأكواد)";
       else if (!move) x.err = `الحركة لازم «${T.in}» أو «${T.out}»`;
@@ -343,6 +358,7 @@ function insPreview(k, items, mail = null) {
       else if (move === "in" && !num && !(k === "social" ? w.s.no : w.h.crt)) x.err = T.num + " ناقص";
       else if (!canDecide(w)) x.err = "مش من فروعك";
       else if (!insBranchOk(w)) x.err = w.site ? `موقعه «${w.site}» مالوش حركات تأمين على البوابة لسه` : "مالوش موقع في السجل — مش هيتحفظ لحد ما موقعه يتسجل";
+      else if (x.job && (x.job.length < 2 || x.job.length > 60)) x.err = "الوظيفة التأمينية مش مظبوطة";
       if (!x.err && it.hold) x.err = it.hold;
       // حذف قديم لعامل اتضاف تاني بعده: مايتسجلش فوق الإضافة الجديدة
       if (!x.err && mail && move === "out" && w.h.state === "مؤمن" && w.h.since > date) x.err = "اتضاف تاني من " + dTxt(w.h.since) + " بعد الحذف ده";
@@ -350,7 +366,8 @@ function insPreview(k, items, mail = null) {
         if (it.cert && w.h.crt && it.cert !== w.h.crt) x.warn = `الشهادة في الطلب ${it.cert} وفي السجل ${w.h.crt}`;
         const add = t => { x.warn = (x.warn ? x.warn + "، " : "") + t; };
         const st = k === "social" ? w.s : w.h;
-        if (move === "in" && st.state === "مؤمن" && (!num || num === (k === "social" ? st.no : st.crt)) && st.since === date) x.same = true;
+        if (move === "in" && st.state === "مؤمن" && (!num || num === (k === "social" ? st.no : st.crt)) && st.since === date) { if (x.job && x.job !== w.s.job) x.onlyJob = true; else x.same = true; }
+        if (x.job && w.s.job && x.job !== w.s.job) x.info = `الوظيفة التأمينية في السجل: ${w.s.job}`;
         if (move === "out" && ["خرج", "تم الخروج"].includes(st.state) && (k === "social" ? st.out : st.deleted) === date) x.same = true;
         if (k === "health" && move === "in" && !w.h.eligible) add("مش مستحق صحي (" + (w.type || "") + (w.group ? " — " + w.group : "") + ")");
         if (k === "social" && move === "in" && !BASIC(w)) add("نوعه " + w.type + " (مش مستحق اجتماعي)");
@@ -371,7 +388,7 @@ function insPreview(k, items, mail = null) {
     $("ins-list").innerHTML = out.sort((a, b) => (a.err ? 0 : a.warn ? 1 : a.same ? 3 : 2) - (b.err ? 0 : b.warn ? 1 : b.same ? 3 : 2)).map(x => {
       const st = x.w ? (k === "social" ? socTxt(x.w) : hlTxt(x.w)) : "";
       const res = x.err ? `<span class="st-no">${esc(x.err)}</span>` : x.same ? `<span class="st-na">مفيش تغيير</span>`
-        : `<span class="st-ok">${x.move === "in" ? "هيتسجل مؤمن" : k === "social" ? "هيتسجل خرج" : "هيتسجل اتحذف"}</span>${x.warn ? `<div class="warn">${esc(x.warn)}</div>` : ""}`;
+        : `<span class="st-ok">${x.onlyJob ? "هتتسجل الوظيفة التأمينية: " + esc(x.job) : x.move === "in" ? "هيتسجل مؤمن" + (x.job ? " — " + esc(x.job) : "") : k === "social" ? "هيتسجل خرج" : "هيتسجل اتحذف"}</span>${x.warn ? `<div class="warn">${esc(x.warn)}</div>` : ""}`;
       const info = x.info ? `<div class="muted">${esc(x.info)}</div>` : "";
       return `<tr><td>${esc(x.w?.code || x.code || "")}</td><td>${esc(x.w?.name || "")}</td><td dir="ltr" style="text-align:right">${esc(x.nid)}</td><td>${esc(x.w?.site || "")}</td>
         <td>${esc(x.mvTxt)}</td><td dir="ltr" style="text-align:right">${esc(dTxt(x.date))}</td><td dir="ltr" style="text-align:right">${esc(x.num)}</td><td>${esc(st)}</td><td style="white-space:normal;min-width:170px;">${res}${info}</td></tr>`;
@@ -396,7 +413,7 @@ $("ins-save").onclick = async () => {
       ok.slice(i, i + 400).forEach(x => {
         const w = x.w;
         b.set(doc(collection(db, "worker_events")), FORCE.insuranceEvent(FORCE.actorOf(u, actorEmail(u), serverTimestamp()), { branch: insBranch(w), site: w.site,
-          code: w.id, name: w.name, nid: x.nid, ins: k, move: x.move, date: x.date, num: x.num, wage: x.wage, note: x.note }));
+          code: w.id, name: w.name, nid: x.nid, ins: k, move: x.move, date: x.date, num: x.num, wage: x.wage, job: x.job, note: x.note }));
       });
       // الطلب بيتقفل مع آخر دفعة: يا الاتنين يتحفظوا يا ولا واحد
       if (mail && i + 400 >= ok.length) b.update(doc(db, "ins_mail", mail.id), mailClose("done", ok.length));

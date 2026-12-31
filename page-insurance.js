@@ -34,7 +34,7 @@ onAuthStateChanged(auth, async user => {
 // الأدمن بيتفرج بس (محمود 30-12): نفس الشاشة مقفولة، وكل الاستمارات من غير أزرار. القواعد أصلاً بتمنع غير موظف التأمينات يبحث أو يبعت
 function setView(v) {
   S.view = v; $("v-note").classList.toggle("show", v); $("l-title").textContent = v ? "كل الاستمارات" : "استماراتي";
-  ["s-key", "s-go", "f-no", "f-date", "f-wage", "f-inno", "f-indate", "f-note", "f-file", "f-send", "f-clear"].forEach(i => { $(i).disabled = v; });
+  ["s-key", "s-go", "f-no", "f-date", "f-wage", "f-job", "f-inno", "f-indate", "f-note", "f-file", "f-send", "f-clear"].forEach(i => { $(i).disabled = v; });
   $("f-file-l").style.opacity = v ? .5 : "";
   if (v) { $("f-worker").innerHTML = '<span class="muted">هنا بتظهر بيانات العامل بعد البحث بالكود.</span>'; $("f-box").classList.remove("hidden"); setType("s1"); }
 }
@@ -73,24 +73,26 @@ $("s-form").addEventListener("submit", async e => {
 
 // ===== الاستمارة =====
 const val = id => enDigits($(id).value).trim();
-const dirty = () => !!S.w && !!(S.img || val("f-date") || val("f-wage") || val("f-inno") || val("f-indate"));
+// الوظيفة التأمينية: نفس إملاء السيرفر (record_events.py — ins_job)
+const jobVal = () => $("f-job").value.replace(/\u0640/g, "").replace(/[أإآ]/g, "ا").replace(/\s+/g, " ").trim();
+const dirty = () => !!S.w && !!(S.img || val("f-date") || val("f-wage") || val("f-job") || val("f-inno") || val("f-indate"));
 function reset(keepKey) {
   S.seq++; S.w = null; S.edit = null; S.img = ""; if (!keepKey) $("s-key").value = "";
-  ["f-no", "f-date", "f-wage", "f-inno", "f-indate", "f-note", "f-file"].forEach(i => { $(i).value = ""; $(i).classList.remove("bad"); });
+  ["f-no", "f-date", "f-wage", "f-job", "f-inno", "f-indate", "f-note", "f-file"].forEach(i => { $(i).value = ""; $(i).classList.remove("bad"); });
   $("f-img").classList.add("hidden"); $("f-img").removeAttribute("src"); $("f-box").classList.add("hidden"); $("s-form").classList.remove("hidden");
   $("f-title").textContent = "استمارة جديدة"; $("f-file-t").textContent = "صورة الاستمارة أو PDF"; $("f-send").textContent = "إرسال لـ HR"; hide($("f-warn")); hide($("s-msg"));
 }
 function setType(t) {
   S.type = t;
   $("f-type").querySelectorAll("button").forEach(b => { const on = b.dataset.ty === t; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.disabled = !!S.edit; });
-  $("f-date-l").textContent = t === "s1" ? "تاريخ الدخول" : "تاريخ الخروج"; $("f-wage-box").classList.toggle("hidden", t !== "s1"); warn();
+  $("f-date-l").textContent = t === "s1" ? "تاريخ الدخول" : "تاريخ الخروج"; ["f-wage-box", "f-job-box"].forEach(i => $(i).classList.toggle("hidden", t !== "s1")); warn();
 }
 $("f-type").addEventListener("click", e => { const t = e.target.closest("[data-ty]")?.dataset.ty; if (t && !S.edit) setType(t); });
 function openForm() {
   const w = S.w, s = w.social || {};
   const so = s.state === "مؤمن" ? `مؤمن من ${dTxt(s.since) || "؟"}` : s.state === "خرج" ? `خرج ${dTxt(s.out)}` : s.state || "—";
-  const kv = [["الموقع", w.site || "—"], ["الوظيفة", [w.job, w.type].filter(Boolean).join(" — ") || "—"], ["الحالة", w.status + (w.status === "مشى" && w.left_date ? " من " + dTxt(w.left_date) : "")],
-    ["التعيين", dTxt(w.hire_date) || "—"], ["الاجتماعي", so], ["المطلوب", { s1: "دخول (س1)", s6: "خروج (س6)" }[w.need] || "مفيش"]];
+  const kv = [["الموقع", w.site || "—"], ["الوظيفة الفعلية", [w.job, w.type].filter(Boolean).join(" — ") || "—"], ["الحالة", w.status + (w.status === "مشى" && w.left_date ? " من " + dTxt(w.left_date) : "")],
+    ["التعيين", dTxt(w.hire_date) || "—"], ["الاجتماعي", so], ...(s.job ? [["الوظيفة التأمينية", s.job]] : []), ["المطلوب", { s1: "دخول (س1)", s6: "خروج (س6)" }[w.need] || "مفيش"]];
   $("f-worker").innerHTML = `<b>${esc(w.name)}</b> <span class="muted">${esc(w.code)}${w.portal_code ? " / " + esc(w.portal_code) : ""}</span><div class="muted" dir="ltr" style="text-align:right">${esc(w.nid)}</div><dl>${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
   $("f-box").classList.remove("hidden"); warn();
 }
@@ -115,7 +117,7 @@ function warns() {
   return out;
 }
 function warn() { const l = warns(); if (l.length) show($("f-warn"), "warn", l.map(x => "• " + x).join("\n")); else hide($("f-warn")); }
-["f-no", "f-date", "f-indate", "f-wage", "f-inno"].forEach(i => $(i).addEventListener("input", () => { $(i).classList.remove("bad"); warn(); }));
+["f-no", "f-date", "f-indate", "f-wage", "f-job", "f-inno"].forEach(i => $(i).addEventListener("input", () => { $(i).classList.remove("bad"); warn(); }));
 
 // الصورة: أقل من حد القواعد (820 ألف حرف) وبدقة تتقري
 const isPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
@@ -171,10 +173,10 @@ $("f-clear").addEventListener("click", async () => { if ((dirty() || S.edit) && 
 
 $("f-send").addEventListener("click", async () => {
   if (S.busy || !S.w) return;
-  const w = S.w, s1 = S.type === "s1", no = val("f-no").replace(/\s/g, ""), inno = val("f-inno").replace(/\s/g, ""), wage = Number(val("f-wage").replace(/[,٬]/g, "").replace("٫", ".")), bad = [];
+  const w = S.w, s1 = S.type === "s1", no = val("f-no").replace(/\s/g, ""), inno = val("f-inno").replace(/\s/g, ""), wage = Number(val("f-wage").replace(/[,٬]/g, "").replace("٫", ".")), job = jobVal(), bad = [];
   const need = (id, ok, t) => { $(id).classList.toggle("bad", !ok); if (!ok) bad.push(t); };
   need("f-no", /^\d{5,12}$/.test(no), "الرقم التأميني (أرقام بس)"); need("f-date", !!$("f-date").value, s1 ? "تاريخ الدخول" : "تاريخ الخروج");
-  if (s1) need("f-wage", wage > 0 && wage < 1e6, "الأجر التأميني");
+  if (s1) { need("f-wage", wage > 0 && wage < 1e6, "الأجر التأميني"); need("f-job", job.length >= 2, "الوظيفة التأمينية"); }
   need("f-inno", /^[0-9A-Za-z/-]{1,20}$/.test(inno), "رقم الوارد (أرقام)"); need("f-indate", !!$("f-indate").value, "تاريخ الوارد");
   if (!S.img && !S.edit?.hasImg) bad.push("صورة الاستمارة");
   if (bad.length) return show($("f-msg"), "err", "ناقص أو غلط: " + bad.join("، ") + ".");
@@ -184,7 +186,7 @@ $("f-send").addEventListener("click", async () => {
   S.busy = true; $("f-send").disabled = true; show($("f-msg"), "info", "بيتبعت…");
   try {
     const b = writeBatch(db), u = S.user, now = serverTimestamp(), ref = S.edit ? doc(db, "ins_forms", S.edit.id) : doc(collection(db, "ins_forms"));
-    const d = { date: $("f-date").value, no, ...(s1 ? { wage } : {}), in_no: inno, in_date: $("f-indate").value, note: $("f-note").value.trim().slice(0, 300), status: "pending", checked: false, by: u.uid, by_email: u.email, sent_at: now };
+    const d = { date: $("f-date").value, no, ...(s1 ? { wage, ins_job: job } : {}), in_no: inno, in_date: $("f-indate").value, note: $("f-note").value.trim().slice(0, 300), status: "pending", checked: false, by: u.uid, by_email: u.email, sent_at: now };
     if (S.edit) b.update(ref, d); else b.set(ref, { form: S.type, code: w.code, nid: w.nid, name: w.name, site: w.site, branch: w.branch, created_at: now, ...d });
     if (S.img) b.set(doc(db, "ins_form_images", ref.id), { image: S.img, at: now });
     await b.commit();
@@ -200,7 +202,7 @@ async function fix(id) {
   reset(); const seq = S.seq; S.edit = { id, hasImg: false };
   S.w = { code: f.code, name: f.name, nid: f.nid, site: f.site, branch: f.branch, status: "", social: {}, open: [] };
   $("s-form").classList.add("hidden"); $("f-title").textContent = `تعديل ${TY[f.form]}`; $("f-send").textContent = "إرسال تاني لـ HR"; setType(f.form);
-  $("f-no").value = f.no; $("f-date").value = f.date; $("f-wage").value = f.wage ?? ""; $("f-inno").value = f.in_no; $("f-indate").value = f.in_date; $("f-note").value = f.note || "";
+  $("f-no").value = f.no; $("f-date").value = f.date; $("f-wage").value = f.wage ?? ""; $("f-job").value = f.ins_job || ""; $("f-inno").value = f.in_no; $("f-indate").value = f.in_date; $("f-note").value = f.note || "";
   $("f-worker").innerHTML = `<b>${esc(f.name)}</b> <span class="muted">${esc(f.code)}</span>`; $("f-box").classList.remove("hidden"); hide($("f-warn"));
   show($("f-msg"), "err", "سبب الرد: " + (f.decision_note || "—")); $("form-card").scrollIntoView({ block: "start" });
   getDoc(doc(db, "ins_form_images", id)).then(d => { const im = d.data()?.image; if (seq !== S.seq || !im) return; S.edit.hasImg = true; if (!S.img) setImg(im); }, e => { if (seq === S.seq) show($("s-msg"), "err", "مش قادر أفتح الصورة القديمة: " + fbErr(e)); });

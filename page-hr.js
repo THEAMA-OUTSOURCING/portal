@@ -2,7 +2,7 @@
 import { dTxt, cnt, db, auth, actorEmail, SUP_SITES, isBasic, nameParts, enDigits, ask, typeOk, typeErr, jobsFor, wireStaffLogin, esc, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, setDoc, runTransaction, serverTimestamp, writeBatch, onAuthStateChanged, canOpen } from './shared.js?v=20261126a';
 import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
-import { insStart } from './ins-review.js?v=20261230a';   // تاب «التأمينات» (استمارات س1 / س6 — 30-12)
+import { insStart } from './ins-review.js?v=20261231a';   // تاب «التأمينات» (استمارات س1 / س6 — 30-12)
 import { absStart } from './absence.js?v=20261230a';   // تاب «الغياب» (تقرير الغياب — 6-12)
 import * as FORCE from './force.js?v=20261231b';   // الفيش قبل الكود (31-12)
 const $ = id => document.getElementById(id);

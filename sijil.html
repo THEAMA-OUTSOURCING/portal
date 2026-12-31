@@ -167,11 +167,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       <details class="why"><summary>الشرح</summary><p class="muted">نزّل الشيت (فاضي، أو «كشف المطلوب» متملي بالعمال اللي محتاجين إضافة / حذف)، املاه بعد ما الحركة تتسجل
         (مكتب التأمينات للاجتماعي، وإيميل ميتلايف للصحي)، وارفعه. هتشوف المقارنة قبل الحفظ، وبعد الحفظ السجل بيتحدّث خلال ثواني:
         حالة التأمين والرقم التأميني / الـ CRT والتواريخ، و«المطلوب» بيتشال منه. كل حركة بتتسجل في تاريخ العامل باسمك.<br>
+        «كشف ناقص الوظيفة التأمينية»: المؤمن عليهم ومالهمش وظيفة تأمينية. املا العمود بتاعها بس وارفعه من «رفع الشيت» — الرقم والتاريخ بيفضلوا زي ما هما.<br>
         «طلبات ميتلايف من الإيميل»: السيرفر بيقرا الطلب والرد لوحده كل ربع ساعة ويرفع الكارنيهات. لما الرد يوصل دوس «راجع واحفظ»، ومفيش حاجة بتتسجل قبلها.</p></details>
       <div class="row" style="margin-bottom:8px;">
         <b style="min-width:110px;">اجتماعي</b>
         <a class="btn sec small" href="templates/social-insurance.xlsx" download="تأمين اجتماعي - دخول وخروج.xlsx">الشيت فاضي</a>
         <button class="btn sec small" data-need="social">كشف المطلوب (دخول / خروج)</button>
+        <button class="btn sec small" id="need-job">كشف ناقص الوظيفة التأمينية</button>
         <label class="btn small" style="display:inline-flex;align-items:center;">رفع الشيت<input type="file" accept=".xlsx,.xls" data-up="social" class="hidden"></label>
       </div>
       <div class="row">
@@ -215,7 +217,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 </div>
 <div id="wm" class="hidden"><div class="box" id="wm-box"></div></div>
 
-<script type="module" src="page-sijil.js?v=20261231a"></script>
+<script type="module" src="page-sijil.js?v=20261231d"></script>
 <script src="sw-reg.js"></script>
 </body>
 </html>

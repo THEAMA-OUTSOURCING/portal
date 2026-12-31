@@ -109,6 +109,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
           <label class="f">الرقم التأميني<input id="f-no" dir="ltr" style="text-align:right" inputmode="numeric" maxlength="15" autocomplete="off"></label>
           <label class="f"><span id="f-date-l">تاريخ الدخول</span><input type="date" id="f-date"></label>
           <label class="f" id="f-wage-box">الأجر التأميني<input id="f-wage" dir="ltr" style="text-align:right" inputmode="decimal" maxlength="12" autocomplete="off"></label>
+          <label class="f" id="f-job-box">الوظيفة التأمينية (زي الاستمارة)<input id="f-job" list="f-jobs" maxlength="60" autocomplete="off"></label>
+          <datalist id="f-jobs"><option>عامل<option>سائق<option>سائق ونش شوكة<option>سائق نقل<option>سائق ملاكى<option>مراقب جودة<option>مساعد بيع<option>مساعد بائع<option>مدخل بيانات<option>كاتب<option>محاسب<option>مشرف<option>موظف ادارى<option>اخصائى شئون عاملين</datalist>
           <label class="f">رقم الوارد<input id="f-inno" dir="ltr" style="text-align:right" maxlength="20" autocomplete="off"></label>
           <label class="f">تاريخ الوارد<input type="date" id="f-indate"></label>
           <label class="f">ملاحظة (اختياري)<input id="f-note" maxlength="300" autocomplete="off"></label>
@@ -132,6 +134,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
   </div>
 </div>
 
-<script type="module" src="page-insurance.js?v=20261230b"></script>
+<script type="module" src="page-insurance.js?v=20261231a"></script>
 </body>
 </html>
