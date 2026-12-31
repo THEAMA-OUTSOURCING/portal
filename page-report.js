@@ -54,6 +54,8 @@ onAuthStateChanged(auth, async user => {
   document.querySelectorAll(".office-only").forEach(e => e.classList.toggle("hidden", !S.office));
   document.querySelectorAll(".admin-only").forEach(e => e.classList.toggle("hidden", c.role !== "admin"));
   S.canApprove = ["admin", "accountant"].includes(c.role);
+  if (c.role === "accountant" && c.payroll !== true) document.querySelector("#app h1").textContent = "الحسابات";
+  document.body.classList.toggle("acc", c.role === "accountant" && c.payroll !== true);   // دي أول شاشته (31-12)
   $("tab-approve").classList.toggle("hidden", !S.canApprove && !S.view);
   $("a-all").classList.toggle("hidden", !S.canApprove);
   $("tab-fp").classList.toggle("hidden", c.role !== "admin");   // مؤقتاً للأدمن بس
@@ -762,8 +764,9 @@ function renderSum() {
   const days35 = `<button class="btn sec small" data-sum="win">اعرض آخر ${MAIL_WINDOW} يوم</button>`;
   const line = (n, t, sub, btn) => `<div class="row" style="align-items:center;gap:8px;margin:3px 0;"><b style="min-width:28px;font-size:16px;">${n}</b><span>${t}${sub ? ` <span class="muted">— ${sub}</span>` : ""}</span>${btn || ""}</div>`;
   let h = `<div class="muted" style="margin-bottom:4px;">ملخص الفترة المعروضة (زي كروت الإيميل اليومي):</div>`;
-  h += line(rev, "أيام حضور مستنية اعتماد المحاسب", "", rev ? `<button class="btn sec small" data-sum="rev">اعرضهم</button>` : "");
-  h += line(mm, "أيام فيها عجز أو زيادة ولسه مش معتمدة", "", mm ? `<button class="btn sec small" data-sum="mm">اعرضهم</button>` : "");
+  const dup = x => `<div class="a-dup">${x}</div>`;   // على الموبايل نفس الرقمين مكتوبين فوق (#a-head)
+  h += dup(line(rev, "أيام حضور مستنية اعتماد المحاسب", "", rev ? `<button class="btn sec small" data-sum="rev">اعرضهم</button>` : ""));
+  h += dup(line(mm, "أيام فيها عجز أو زيادة ولسه مش معتمدة", "", mm ? `<button class="btn sec small" data-sum="mm">اعرضهم</button>` : ""));
   if (late == null) h += line("؟", "أيام متأخرة عند المشرفين", `الفترة لازم تبدأ من ${dTxt(ymd(AL.needFrom))} أو قبلها وتوصل لأول امبارح عشان أحسبها`, days35);
   else {
     h += line(late.length, "أيام حضور متأخرة عند المشرفين", [late.length ? `منها ${nOf("none")} لسه ماترفعتش، و${nOf("wait")} مستنية مراجعة الإقليمي${nOf("back") ? `، و${nOf("back")} رجعت للمشرف` : ""}` : "",
@@ -781,7 +784,8 @@ function renderSum() {
 }
 $("a-sum").onclick = e => {
   const k = e.target.dataset.sum; if (!k) return;
-  if (k === "win") { const n = new Date(); $("a-from").value = winStart(n); $("a-to").value = ymd(n); ASUM.openLate = true; return $("a-go").onclick(); }
+  if (k === "win") { const n = new Date(); $("a-from").value = winStart(n); $("a-to").value = ymd(n); ASUM.openLate = true; AF = ""; return $("a-go").onclick(); }
+  AF = "";
   if (k === "rev") { $("a-st").value = "reviewed"; $("a-mm").checked = false; }
   else { $("a-st").value = "open"; $("a-mm").checked = true; }
   reFilter();
@@ -789,6 +793,18 @@ $("a-sum").onclick = e => {
 // ===== الاعتماد =====
 // AL = كل الأيام اللي اتحمّلت (كل الحالات)، وA = المعروض بعد فلتر الحالة و«فيها عجز أو زيادة»
 let A = [], AL = {};
+// AF = "ok": المطابق بس («فيها عجز أو زيادة» = a-mm زي ما هي). الأزرار التلاتة فوق القايمة فلتر عرض بس
+let AF = "";
+const isOkDay = d => !!d._mm?.ok && !isMm(d);
+function renderHead(base) {
+  const ap = $("a-st").value, n = base.length, w = ap === "reviewed" ? "مستنية اعتمادك" : ap === "confirmed" ? "مستنية الإقليمي" : ap === "approved" ? "تم اعتمادها" : ap === "open" ? "لسه مش معتمدة" : "معروضة";
+  $("a-title").textContent = n ? `${cnt(n, "يوم")} ${n === 1 ? w.replace("مستنية", "مستني").replace("معتمدة", "معتمد").replace("اعتمادها", "اعتماده").replace("معروضة", "معروض") : w}` : ap === "reviewed" ? "مفيش أيام مستنية اعتمادك ✓" : "مفيش أيام في الاختيار ده";
+  const cur = $("a-mm").checked ? "mm" : AF, N = { "": n, ok: base.filter(isOkDay).length, mm: base.filter(isMm).length }, L = { "": "الكل", ok: "مطابق", mm: "عجز أو زيادة" };
+  document.querySelectorAll(".a-ch").forEach(b => { const k = b.dataset.af; b.textContent = `${L[k]} ${N[k]}`; b.setAttribute("aria-pressed", k === cur); b.classList.toggle("hidden", k !== "" && !N[k] && k !== cur); });
+  $("a-head").classList.remove("hidden");
+}
+document.querySelector(".a-chips").onclick = e => { const b = e.target.closest(".a-ch"); if (!b) return; AF = b.dataset.af === "ok" ? "ok" : ""; $("a-mm").checked = b.dataset.af === "mm"; reFilter(); };
+$("a-more").onclick = () => { const o = $("a-head").classList.toggle("open"); $("a-more").setAttribute("aria-expanded", o); };
 $("a-go").onclick = async () => {
   const from = $("a-from").value, to = $("a-to").value, site = $("a-site").value;
   show($("a-msg"), "info", "بيحمّل...");
@@ -817,19 +833,22 @@ function reFilter() {
   renderA(true);
 }
 $("a-st").onchange = reFilter;
-$("a-mm").onchange = reFilter;
+$("a-mm").onchange = () => { AF = ""; reFilter(); };
 // keep = فلترة بس (من غير قراية): التفاصيل المفتوحة بتفضل شغالة (A.cur وA.plan ... بيتنقلوا للقايمة الجديدة)
 function renderA(keep = false) {
   const st = $("a-st").value, mmOnly = $("a-mm").checked, prev = A;
-  A = (AL.docs || []).filter(d => (!st || (st === "open" ? d.status !== "approved" : d.status === st)) && (!mmOnly || isMm(d)))
+  const base = (AL.docs || []).filter(d => !st || (st === "open" ? d.status !== "approved" : d.status === st));
+  renderHead(base);
+  A = base.filter(d => (!mmOnly || isMm(d)) && (mmOnly || AF !== "ok" || isOkDay(d)))
     .sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site));
   Object.keys(prev).filter(k => isNaN(k)).forEach(k => { A[k] = prev[k]; });
   $("a-list").innerHTML = A.length ? A.map((d, i) => {
     const e = Object.values(d.entries || {}), reps = e.filter(x => x.rep).length, sup = e.filter(x => x.by === "sup").length;
-    return `<tr><td>${esc(d.site)}</td><td>${esc(dTxt(d.date, { day: true }))}</td><td>${esc(d.counts?.present ?? "")}</td><td>${esc(d.counts?.absent ?? "")}</td><td>${reps}</td><td>${mmCell(d)}</td><td>${sup}</td>
-      <td class="muted">${whoTag(d.confirmed_email, d.confirmed_by && d.confirmed_by === d.reviewed_by ? "الإقليمى" : "مشرف " + d.site)}${d.late ? ` <span class="pill p-late">متأخر</span>` : ""}${d.reviewed_email ? `<br>راجعه: ${whoTag(d.reviewed_email, "الإقليمى")}${d.review_late ? ` <span class="pill p-late">متأخر</span>` : ""}` : ""}</td>
-      <td>${apState(d)}${isBack(d) ? ` <span class="pill p-wait">اترجع للمشرف</span>` : ""}</td>
-      <td><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? (d.source === "excel" && S.role !== "admin") ? "" : `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
+    // c-* وdata-l: على الموبايل كل يوم كارت (report.html). z = صفر، بيتخفي في الكارت بس
+    return `<tr><td class="c-site">${esc(d.site)}</td><td class="c-day">${esc(dTxt(d.date, { day: true }))}</td><td class="c-n" data-l="حاضر">${esc(d.counts?.present ?? "")}</td><td class="c-n" data-l="غايب">${esc(d.counts?.absent ?? "")}</td><td class="c-n${reps ? "" : " z"}" data-l="بدلاء">${reps}</td><td class="c-mm">${mmCell(d)}</td><td class="c-n${sup ? "" : " z"}" data-l="عدّله المشرف">${sup}</td>
+      <td class="muted c-who">${whoTag(d.confirmed_email, d.confirmed_by && d.confirmed_by === d.reviewed_by ? "الإقليمى" : "مشرف " + d.site)}${d.late ? ` <span class="pill p-late">متأخر</span>` : ""}${d.reviewed_email ? `<br><span class="c-dot"> · </span>راجعه: ${whoTag(d.reviewed_email, "الإقليمى")}${d.review_late ? ` <span class="pill p-late">متأخر</span>` : ""}` : ""}</td>
+      <td class="c-st">${apState(d)}${isBack(d) ? ` <span class="pill p-wait">اترجع للمشرف</span>` : ""}</td>
+      <td class="c-act"><button class="btn sec small" data-view="${i}">تفاصيل</button> ${canReopen(d) ? `<button class="btn sec small" data-reop="${i}">رجّعه للمشرف</button> ` : ""}${!S.canApprove ? "" : d.status === "approved" ? (d.source === "excel" && S.role !== "admin") ? "" : `<button class="btn danger small" data-un="${i}">إلغاء الاعتماد</button>` : (d.status === "reviewed" || S.role === "admin") ? (tIssues(d) ? `<button class="btn small go" data-view="${i}">راجع الأوقات (${tIssues(d)})</button>` : `<button class="btn ok small" data-ap="${i}">اعتماد</button>`) : ""}</td></tr>`;
   }).join("") : `<tr><td colspan="10" class="muted">مفيش${AL.docs?.length ? " — جرّب حالة تانية أو شيل «فيها عجز أو زيادة بس»" : ""}.</td></tr>`;
   $("a-all").disabled = !A.some(canAp);
   renderQ();

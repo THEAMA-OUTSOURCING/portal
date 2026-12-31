@@ -104,7 +104,7 @@ export const NAV_PAGES = [
   { href: "custody.html",    label: "العُهد",                icon: "shirt",  can: c => OFFICE.includes(c.role) || c.role === "supervisor" },
   // موظف التأمينات (29-12): استمارات س1 وس6 بس — مالوش أي صفحة تانية، وindex.html بتحوّله هنا. الأدمن: عرض بس (محمود 30-12)
   { href: "insurance.html",  label: "استمارات التأمينات",   icon: "check",  can: c => ["insurance", "admin"].includes(c.role) },
-  { href: "index.html",      label: "البوابة",               icon: "home",   can: c => !!c.role && !["employee", "insurance"].includes(c.role) },
+  { href: "index.html",      label: "البوابة",               icon: "home",   can: c => !!c.role && !["employee", "insurance"].includes(c.role) && !(c.role === "accountant" && c.payroll !== true) },   // المحاسب من غير مرتبات: أول شاشته «اعتماد الحضور»
 ];
 
 // ===== مين يفتح الصفحة (ت8) =====

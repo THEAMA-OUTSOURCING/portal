@@ -134,6 +134,10 @@ onAuthStateChanged(auth, async user => {
   const y = new Date(); y.setDate(y.getDate() - 1);
   $("date").max = ymd(new Date());
   $("date").value = ymd(y);
+  // لينك من أول شاشة: attendance.html?site=<موقع>&date=<يوم> — من مواقع الحساب بس، ومش بعد النهارده
+  const U = new URLSearchParams(location.search), uSite = U.get("site"), uDate = U.get("date");
+  if (uSite && S.sites.includes(uSite)) $("site").value = uSite;
+  if (/^20\d\d-\d\d-\d\d$/.test(uDate || "") && uDate <= $("date").max) $("date").value = uDate;
   $("app").classList.remove("hidden");
   // HR أو محاسب فرعه الشرقية أو سويفل بس (22-12): مالهمش كشف هنا
   if (!S.sites.length) { [...$("app").children].slice(1).forEach(el => { if (!el.classList.contains("pnav")) el.classList.add("hidden"); }); $("who").textContent += " — فروعك مالهاش كشوف هنا: حضور الشرقية بيترفع إكسيل، وهتلاقيه في «تقارير الحضور»."; return; }
@@ -143,6 +147,8 @@ onAuthStateChanged(auth, async user => {
   await openDay();
   loadWait();
   if (!S.office) lvWatch();
+  // #ret-card / #fiche-card: الكارت بيظهر لما قرايته توصل
+  if (["#ret-card", "#fiche-card"].includes(location.hash)) { let n = 0; const go = () => { const el = $(location.hash.slice(1)); if (!el.classList.contains("hidden")) el.scrollIntoView({ block: "start" }); else if (++n < 25) setTimeout(go, 200); }; go(); }
 });
 $("site").addEventListener("change", openDay);
 $("date").addEventListener("change", openDay);

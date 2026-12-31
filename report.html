@@ -94,6 +94,37 @@ th{background:#1d2024;}
 #r-table .sk{position:sticky;right:0;z-index:1;background:#fff;box-shadow:-2px 0 0 #e5e5e5;}
 #r-table th.sk{z-index:3;background:#1d2024;}
 }
+/* ===== الاعتماد (31-12) ===== */
+@media screen{
+#a-head{margin-bottom:12px;} #a-title{font-size:18px;font-weight:700;margin-bottom:10px;}
+.a-chips{display:flex;gap:8px;flex-wrap:wrap;} .a-ch{min-height:44px;border:0;border-radius:12px;background:#eceef1;color:#1d2024;padding:0 14px;font-weight:500;cursor:pointer;} .a-ch.mm{background:#fdf3df;color:#6b4700;}
+.a-ch[aria-pressed=true]{background:#1d2024;color:#fff;font-weight:600;}
+.a-more,.c-dot{display:none;}
+@media(max-width:600px){
+ .a-more{display:block;width:100%;margin-top:10px;min-height:44px!important;}
+ #a-head:not(.hidden):not(.open)~#a-flt>:not(#a-all),#a-head:not(.hidden):not(.open)~.a-qrow{display:none;}
+ #a-head:not(.hidden)~#a-sum .a-dup{display:none;}
+ #a-flt>#a-all{flex:1 1 100%;}
+ #a-tbl{max-height:none;overflow:visible;border-radius:0;} #a-tbl table,#a-tbl tbody{display:block;} #a-tbl thead{display:none;}
+ #a-list tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px 8px;border:1px solid #dfe1e5;border-radius:16px;padding:12px;margin-bottom:10px;}
+ #a-list td{border:0;padding:0;text-align:right;white-space:normal;font-size:14px;} #a-list td[colspan]{grid-column:1/-1;}
+ #a-list .c-site{grid-column:1/5;font-size:16px;font-weight:600;} #a-list .c-mm{grid-column:5/7;grid-row:1;text-align:left;}
+ #a-list .c-day{grid-column:1/4;color:#5c6067;} #a-list .c-st{grid-column:4/7;grid-row:2;text-align:left;}
+ #a-list .c-n{grid-column:span 2;} #a-list .c-n::before{content:attr(data-l) " ";color:#5c6067;} #a-list .c-n.z{display:none;} #a-list .c-n{font-weight:600;} #a-list .c-n::before{font-weight:400;}
+ #a-list .c-who{grid-column:1/-1;font-size:13px;} #a-list .c-who br{display:none;} #a-list .c-who .c-dot{display:inline;}
+ section[data-panel=approve]>.card:first-child{display:flex;flex-direction:column;} #a-sum{order:9;}
+ #a-list .c-act{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px;} #a-list .c-act .btn{min-height:46px;font-size:15px;white-space:normal;}
+ #a-list .c-act .btn.ok,#a-list .c-act .btn[data-un],#a-list .c-act .btn.go{grid-column:1/-1;order:-1;}
+}
+/* حساب المحاسب: دي أول شاشته */
+@media(max-width:600px){
+ body.acc{padding-top:0;} body.acc #app{display:flex;flex-direction:column;} body.acc #app:not(.hidden)>.row:first-child{background:#a61b12;color:#fff;margin:0 -12px 0!important;padding:16px 16px 74px;flex-wrap:nowrap;align-items:center;}
+ body.acc #app>.row:first-child .muted{color:#fbdedb;overflow-wrap:anywhere;} body.acc #app>.row:first-child .row{flex-wrap:nowrap;} body.acc #logout{background:#8c150d;color:#fff;border:0;min-height:44px;}
+ body.acc #nb-btn.nb-inline{background:#8c150d!important;border:0!important;} body.acc #nb-btn.nb-inline svg{stroke:#fff!important;} body.acc #nb-btn .nb-n{background:#fff!important;color:#a61b12!important;}
+ body.acc .tabs{order:1;margin:-62px 0 0;background:#fff;border-radius:16px 16px 0 0;padding:0 6px;} body.acc #app>section{order:2;} body.acc #app>section>.card:first-child{border-radius:0 0 20px 20px;}
+ body.acc .pnav{order:9;display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:8px;overflow:visible;margin:4px 0 12px;-webkit-mask:none;mask:none;} body.acc .pnav a{flex-direction:column;min-width:0;min-height:84px;padding:10px 4px;white-space:normal;} body.acc .pnav a svg{width:24px;height:24px;} body.acc .pnav a.on{display:none;}
+}
+}
 button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #185fa5;outline-offset:2px;}
 </style>
 <link rel="manifest" href="manifest.json">
@@ -167,7 +198,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
     <!-- الاعتماد -->
     <section data-panel="approve" class="hidden">
       <div class="card">
-        <div class="row">
+        <!-- المستني من المحاسب بالرقم، وفلتر بدوسة (31-12). على الموبايل: الفترة والموقع مطويين، والأيام كروت بدل الجدول -->
+        <div id="a-head" class="hidden"><h2 id="a-title" aria-live="polite"></h2><div class="a-chips" role="group" aria-label="فلتر الأيام"><button class="a-ch" data-af="" aria-pressed="true"></button><button class="a-ch" data-af="ok" aria-pressed="false"></button><button class="a-ch mm" data-af="mm" aria-pressed="false"></button></div>
+          <button class="btn sec small a-more" id="a-more" aria-expanded="false" aria-controls="a-flt">الفترة والموقع والبحث</button></div>
+        <div class="row" id="a-flt">
           <label class="f">من<input type="date" id="a-from"></label>
           <label class="f">لحد<input type="date" id="a-to"></label>
           <label class="f">الموقع<select id="a-site"></select></label>
@@ -179,9 +213,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
         <div class="msg" id="a-msg" role="status" aria-live="polite"></div>
         <!-- ملخص زي كروت الإيميل اليومي (نفس الحساب): مستني الاعتماد، العجز والزيادة، والأيام المتأخرة عند المشرفين -->
         <div id="a-sum" class="hidden" style="margin-top:10px;padding:10px 12px;border:1px solid #e5e5e5;border-radius:12px;background:#fafaf7;font-size:13px;"></div>
-        <div class="row" style="margin-top:8px;"><label class="f" style="flex:1;min-width:220px;">بحث عن عامل في الأيام المعروضة<input id="a-q" placeholder="الاسم أو الرقم القومى أو الكود"></label></div>
+        <div class="row a-qrow" style="margin-top:8px;"><label class="f" style="flex:1;min-width:220px;">بحث عن عامل في الأيام المعروضة<input id="a-q" placeholder="الاسم أو الرقم القومى أو الكود"></label></div>
         <div id="a-qres" class="hidden" style="margin-top:8px;"></div>
-        <div class="tbl" style="margin-top:10px;"><table class="list" style="width:100%"><thead><tr><th>الموقع</th><th>اليوم</th><th>حاضر</th><th>غايب</th><th>بدلاء</th><th>المطلوب</th><th>اتعدّل من المشرف</th><th>أكّده</th><th>الحالة</th><th></th></tr></thead><tbody id="a-list"></tbody></table></div>
+        <div class="tbl" id="a-tbl" style="margin-top:10px;"><table class="list" style="width:100%"><thead><tr><th>الموقع</th><th>اليوم</th><th>حاضر</th><th>غايب</th><th>بدلاء</th><th>المطلوب</th><th>اتعدّل من المشرف</th><th>أكّده</th><th>الحالة</th><th></th></tr></thead><tbody id="a-list"></tbody></table></div>
       </div>
       <div class="card hidden" id="a-detail"><h2 id="a-dtitle"></h2>
         <div class="row" id="a-edit-bar" style="margin-bottom:8px;"><span class="muted">تقدر تغيّر حالة أي عامل من هنا وبعدين:</span><button class="btn small" id="a-esave">احفظ التعديل واعتمد</button></div>
@@ -225,6 +259,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
   </div>
 </div>
 
-<script type="module" src="page-report.js?v=20261231a"></script>
+<script type="module" src="page-report.js?v=20261231c"></script>
 </body>
 </html>

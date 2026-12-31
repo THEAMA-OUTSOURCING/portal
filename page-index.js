@@ -121,11 +121,11 @@ onAuthStateChanged(auth, async (user)=>{
   const uploadBox = document.getElementById('admin-upload-box');
   if(!loginBox || !uploadBox) return;
   let role = null;
-  let userSites = null, canPayroll = false;
+  let userSites = null, canPayroll = false, claims = {};
   if(user){
     try{
       const tok = await user.getIdTokenResult();
-      role = tok.claims.role || null;
+      role = tok.claims.role || null; claims = tok.claims;
       // رفع المرتبات: الأدمن، أو محاسب معاه صلاحية «رفع المرتبات»
       canPayroll = role === 'admin' || (role === 'accountant' && tok.claims.payroll === true);
       userSites = Array.isArray(tok.claims.sites) ? tok.claims.sites : null;
@@ -145,6 +145,8 @@ onAuthStateChanged(auth, async (user)=>{
     return;
   }
   if(user && role === 'insurance'){ location.replace('insurance.html'); return; }   // موظف التأمينات: شاشته بس (29-12)
+  // المحاسب اللي مابيرفعش مرتبات: مالوش حاجة هنا (كان بيفتح على شاشة فاضية) — شغله في «اعتماد الحضور» (31-12)
+  if(user && role === 'accountant' && !canPayroll){ location.replace('report.html?tab=approve'); return; }
   if(user){
     // إدارة أو مشرف
     const isAdmin = (role === 'admin');
@@ -191,6 +193,8 @@ onAuthStateChanged(auth, async (user)=>{
     uploadBox.style.display='block';
     // و3: أول فتح للصفحة والحساب الداخل مش عامل = لوحة الإدارة على طول (لو لسه على شاشة دخول العامل بس)
     if(firstRun && role && !loggedUser && getComputedStyle(document.getElementById('login-screen')).display !== 'none') showScreen('admin-screen');
+    // أول شاشة: المستني من الحساب ده (home.js — المشرف والإقليمي والـ HR ومحاسب المرتبات). لو ماتحمّلش الصفحة القديمة شغالة زي ما هي
+    import('./home.js?v=20261231a').then(m=>m.showHome(claims)).catch(e=>console.warn('home:', e?.message));
     fpAdmin = isAdmin;
     // حالة السيرفر وملفاته للأدمن بس (الـ Rules كمان بتقفلها على غيره)
     if(isAdmin) watchServerStatus(); else stopServerStatus();
