@@ -280,8 +280,10 @@ function loadXlsx(){
 
 // ===== قراءة الشيت ومراجعته (كل تابة = شركة) =====
 let payParsed = null;   // نتيجة المراجعة الأخيرة، الرفع بيستخدمها
+let REG = null;         // pay-check.js: بيتحمّل مع أول مراجعة بس (موبايل العامل مايحمّلوش)
+let payReg = null;      // مقارنتها بالسجل: { state: 'wait' | 'ok' | 'fail', res, msg }
 function resetPayReview(clearFile){
-  payParsed = null;
+  payParsed = null; payReg = null;
   document.getElementById('pay-review').style.display='none';
   document.getElementById('pay-review').innerHTML='';
   document.getElementById('upload-btn').style.display='none';
@@ -293,6 +295,7 @@ window.resetPayReview = resetPayReview;
 
 async function parsePayroll(file){
   const XLSX = await loadXlsx();
+  REG = REG || await import('./pay-check.js?v=20261231a');   // مقارنة الشيت بالسجل قبل الرفع (31-12)
   const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:'array'});
   const tabs = [], skipped = [], recs = [], codeTabs = new Map();
   wb.SheetNames.forEach(name=>{
@@ -303,7 +306,8 @@ async function parsePayroll(file){
     rows.forEach(r=>{
       const code = String(salGet(r,'كود الموظف')).trim();
       if(!code) return;
-      const nid = String(salGet(r,'الرقم القومى')||salGet(r,'الرقم القومي')||salGet(r,'البطاقة')).trim();
+      const nid0 = String(salGet(r,'الرقم القومى')||salGet(r,'الرقم القومي')||salGet(r,'البطاقة')).trim();
+      const nid = REG.cleanNid(nid0) || nid0;   // أرقام عربي أو رقم إكسيل ← 14 رقم؛ اللي مش مقروء بيفضل زي ما هو والمقارنة بتنبّه عليه
       const s = salTotals(r);
       t.count++; t.P+=s.P; t.M+=s.M; t.net+=s.net;
       const m = salPayGroup(salGet(r,'طريقة القبض'));
@@ -358,6 +362,7 @@ async function reviewSheet(){
       h+='</div>';
     });
 
+    h+='<div id="pv-reg" aria-live="polite" style="border-top:1px solid #eee;padding-top:10px;"></div>';
     const diffs = p.tabs.flatMap(t=>t.diffs.map(d=>({...d, tab:t.name})));
     if(diffs.length){
       h+='<div class="error-box" style="display:block;margin-top:10px;"><b>'+cnt(diffs.length)+' كشف الجمع فيه مش مساوي الصافي</b> (المستحقات − الخصومات ≠ صافي المرتب):';
@@ -384,17 +389,19 @@ async function reviewSheet(){
     h+='</div>';
     const box = document.getElementById('pay-review');
     box.innerHTML = h; box.style.display='block';
-    box.onclick = e => { const n = e.target.closest('.pv-n'); if(n) copyNumber(n); };
+    box.onclick = e => { const n = e.target.closest('.pv-n'); if(n) copyNumber(n); if(e.target.closest('#pv-again')) checkRegister(p, pickLbl); };
     btn.style.display='none';
     const up = document.getElementById('upload-btn');
     up.style.display='block';
     const pickLbl = () => {
       const k = [...box.querySelectorAll('.pv-pick:checked')].map(x=>x.value);
       const warnT = new Set([...diffs.map(d=>d.tab), ...p.tabs.filter(t=>t.unknown.size).map(t=>t.name)]);
-      up.disabled = !k.length;
-      up.textContent = !k.length ? 'علّم على شركة واحدة على الأقل' : (k.some(x=>warnT.has(x)) ? 'رفع رغم التنبيهات — ' : 'رفع ')+k.join('، ');
+      const wait = payReg?.state === 'wait', regWarn = payReg?.state === 'fail' || (payReg?.state === 'ok' && REG.counts(payReg.res, k).all > 0);
+      up.disabled = !k.length || wait;
+      up.textContent = !k.length ? 'علّم على شركة واحدة على الأقل' : wait ? 'مستني المقارنة بالسجل...' : (regWarn || k.some(x=>warnT.has(x)) ? 'رفع رغم التنبيهات — ' : 'رفع ')+k.join('، ');
+      showRegister(k);
     };
-    box.onchange = pickLbl; pickLbl();
+    box.onchange = pickLbl; checkRegister(p, pickLbl);
     document.getElementById('review-cancel').style.display='block';
   }catch(e){
     document.getElementById('upload-error-msg').textContent='خطأ: '+e.message;
@@ -403,6 +410,40 @@ async function reviewSheet(){
   btn.innerHTML='مراجعة الشيت قبل الرفع'; btn.disabled=false;
 }
 window.reviewSheet = reviewSheet;
+
+// ===== مقارنة الشيت بالسجل (الفتحة 9 — محمود 31-12) =====
+// السيرفر بيقارن (السجل مقفول على المحاسب) وبيرجّع الاختلافات. تنبيه بس: لو السيرفر مردّش الرفع بيفضل متاح بعد تأكيد.
+const REG_WAIT_MS = 60000;
+async function checkRegister(p, done){
+  const me = payReg = { state: 'wait' };
+  done();
+  try{
+    const u = auth.currentUser;
+    if(!u) throw new Error('انتهت الجلسة — ادخل تاني');
+    const ref = await freshRead('payroll', ()=>addDoc(collection(db,'admin_tasks'), { type: 'pay_check', code: '', rows: REG.payload(p.recs),
+      requested_by: u.uid, requested_email: actorEmail(u), status: 'pending', created_at: serverTimestamp() }));
+    const r = await waitTask(ref, null, REG_WAIT_MS);
+    if(r.status === 'timeout') throw new Error('السيرفر مردّش');
+    if(r.status !== 'done' || !r.secret) throw new Error(r.message || 'حصل خطأ في السيرفر');
+    Object.assign(me, { state: 'ok', res: JSON.parse(r.secret) });
+  }catch(e){ Object.assign(me, { state: 'fail', msg: e?.code === 'permission-denied' ? 'مش مسموح للحساب ده' : (e?.message || String(e)) }); }
+  if(payReg === me && payParsed === p) done();   // لو اتلغت أو اتراجع ملف تاني في النص: النتيجة القديمة ماتظهرش
+}
+function showRegister(picked){
+  const el = document.getElementById('pv-reg'); if(!el || !payReg) return;
+  const open = new Map([...el.querySelectorAll('details[data-reg]')].map(d=>[d.dataset.reg, d.open]));   // اللي فتحه أو قفله بيفضل
+  let h = '<p style="font-weight:500;">المقارنة بالسجل</p>';
+  if(payReg.state === 'wait') h += '<div class="info-box" style="margin:8px 0 0;"><span class="spinner" style="border-color:rgba(0,0,0,.15);border-top-color:#185fa5;"></span> السيرفر بيقارن الأكواد والأرقام القومية...</div>';
+  else if(payReg.state === 'fail') h += '<div class="error-box" style="display:block;margin:8px 0 0;"><b>المقارنة بالسجل ماتمتش:</b> '+esc(payReg.msg)
+    +'<button type="button" class="btn-secondary" id="pv-again" style="margin-top:8px;">قارن تاني</button></div>';
+  else if(!picked.length) h += '<p style="font-size:12px;color:#6b6b6b;margin-top:4px;">علّم على الشركة وهتظهر مقارنتها هنا.</p>';
+  else {
+    const names = new Map(); payParsed.recs.forEach(r=>{ const n = String(salGet(r.data,'الاسم')).trim(), k = r.data._tab+'|'+r.code; names.set(k+'|'+REG.cleanNid(r.nid), n); if(!names.has(k)) names.set(k, n); });
+    h += REG.html(payReg.res, picked, (t, c, nid)=>names.get(t+'|'+c+'|'+(nid||'')) ?? names.get(t+'|'+c) ?? '', esc, dTxt);
+  }
+  el.innerHTML = h;
+  el.querySelectorAll('details[data-reg]').forEach(d=>{ if(open.has(d.dataset.reg)) d.open = open.get(d.dataset.reg); });
+}
 
 // ===== مدة ظهور المرتب للعمال =====
 // payroll_meta/current = { upload_id, days, visible_until }. بعد الميعاد العامل بيدخل عادي (البطاقة الطبية وبياناته وكلمة المرور)
@@ -471,8 +512,10 @@ async function uploadSheet(){
   if(!picked.length){ tell('علّم على الشركات اللي هترفعها الأول'); return; }
   const pickedK = new Set(picked.map(tabKey)), allPicked = picked.length === payParsed.tabs.length;
   const pTabs = payParsed.tabs.filter(t=>pickedK.has(tabKey(t.name)));
-  const warn = pTabs.some(t=>t.diffs.length||t.unknown.size);
-  if(warn && !await ask('فيه تنبيهات في المراجعة. متأكد إنك عايز ترفع الشيت كده؟', { ok: "ارفع برضه" })) return;
+  if(payReg?.state === 'wait') return;   // الزرار مقفول لحد ما المقارنة ترد
+  const warn = pTabs.some(t=>t.diffs.length||t.unknown.size), reg = payReg?.state === 'ok' ? REG.counts(payReg.res, pTabs.map(t=>t.name)) : null;
+  const regMsg = !reg ? 'المقارنة بالسجل ماتمتش، فمحدش راجع الأكواد والأرقام القومية.' : reg.all ? 'المقارنة بالسجل: '+REG.summary(reg)+'.' : '';
+  if((warn || regMsg) && !await ask((regMsg ? regMsg+'\n' : '')+(warn ? 'فيه تنبيهات تانية في المراجعة.\n' : '')+'متأكد إنك عايز ترفع الشيت كده؟', { ok: "ارفع برضه" })) return;
   const btnLabel = btn.textContent;
   btn.innerHTML='<span class="spinner"></span> جاري الرفع...'; btn.disabled=true;
   document.getElementById('review-cancel').style.display='none';
