@@ -105,7 +105,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 
     <div class="card">
       <h2>1. اختار الملف</h2>
-      <p class="muted" style="margin-bottom:8px;">شيت حضور شيبسي (Payroll)، أو ملف الإمداد (Deployment attendance)، أو شيت الشرقية. البوابة بتتعرف على نوعه لوحدها. لو رفعت ملف لأيام اترفعت قبل كده، الأيام دي بتتحدث بالجديد، والأيام الفاضية في الملف (#N/A أو لسه مااتكتبتش) بتتساب زي ما هي.</p>
+      <p class="muted" style="margin-bottom:8px;">شيت حضور شيبسي (Payroll)، أو ملف الإمداد (Deployment attendance)، أو شيت الشرقية. البوابة بتتعرف على نوعه لوحدها. لو رفعت ملف لأيام اترفعت قبل كده، الأيام دي بتتحدث بالجديد (والبوابة بتوريك اللي هيتغير قبل الحفظ)، والأيام الفاضية في الملف (#N/A أو لسه مااتكتبتش) بتتساب زي ما هي.</p>
       <input type="file" id="file" aria-label="ملف الحضور (إكسيل)" accept=".xlsx,.xlsm,.xls">
       <div class="row hidden" id="emdad-opts" style="margin-top:10px;">
         <label class="f">شهر الإمداد<select id="e-month"></select></label>
@@ -124,6 +124,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
       </div>
       <table><thead><tr><th>الموقع</th><th>العمال</th><th>الأيام</th><th>من</th><th>لحد</th><th>متوسط حاضر/يوم</th><th>متوسط غايب/يوم</th><th>إجازات ومرضي وراحة</th></tr></thead><tbody id="p-sites"></tbody></table>
       <p class="muted legend" style="margin-top:8px;"><span>حاضر = 1 أو ش أو ساعات (8…)، ن = نص يوم</span><span>غايب = خ / غ</span><span>ج إجازة، م/ض مرضي، ر راحة، ق توقف، ص إصابة، ف/و/ث إجازات خاصة</span></p>
+      <div id="p-check"></div>
       <div id="p-over"></div>
       <div id="p-issues"></div>
       <div class="row" style="margin-top:12px;"><button class="btn" id="save" disabled>احفظ الحضور (معتمد)</button></div>
@@ -140,6 +141,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
   </div>
 </div>
 
-<script type="module" src="page-upload.js?v=20261228a"></script>
+<script type="module" src="page-upload.js?v=20261231a"></script>
 </body>
 </html>

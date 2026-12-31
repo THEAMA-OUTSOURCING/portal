@@ -64,6 +64,24 @@ export function sharqiaHireDecision(list, days) {
   const last = evs.map(e => ymdOf(dayOf(e.decided_at) || dayOf(e.applied_at) || dayOf(e.cancelled_at) || dayOf(e.created_at))).sort().pop() || "";
   return { send: (days || []).some(d => d > last), open: null, after: last };
 }
+// ===== رجوع عامل «مشى» ظهر في إكسيل الحضور (النشرة 2 — 31-12) =====
+// كل طلبات الإضافة لنفس الرقم القومي (وللشرقية: بكود الشرقية كمان) بأي حالة
+export async function returnHires(F, nid, portal_code = "") {
+  const c = F.collection(F.db, "worker_events"), out = new Map();
+  const qs = [nid && F.query(c, F.where("nid", "==", nid), F.where("kind", "==", "hire")),
+    portal_code && F.query(c, F.where("branch", "==", SHARQIA_BRANCH), F.where("portal_code", "==", portal_code), F.where("kind", "==", "hire"))].filter(Boolean);
+  for (const q of qs) (await F.getDocs(q)).docs.forEach(d => out.set(d.id, { id: d.id, ...d.data() }));
+  return [...out.values()];
+}
+// يتبعت طلب رجوع؟ days = أيام حضوره بعد الخروج، left = آخر يوم شغل. طلب مفتوح ← لأ. طلب اترفض بعد خروجه ← بس لو حضر بعد يوم الرفض.
+// الطلبات اللي خلصت (done) قبل خروجه مالهاش دعوة: دي تعيينه القديم (عكس sharqiaHireDecision)
+export function returnDecision(list, days, left = "") {
+  const open = (list || []).find(e => HIRE_OPEN.includes(e.status));
+  if (open) return { send: false, open };
+  const no = (list || []).filter(e => ["rejected", "closed", "cancelled"].includes(e.status))
+    .map(e => ymdOf(dayOf(e.decided_at) || dayOf(e.cancelled_at) || dayOf(e.applied_at) || dayOf(e.created_at))).filter(d => d && d > left).sort().pop() || "";
+  return { send: !no || (days || []).some(d => d > no), open: null, after: no };
+}
 // حركة تأمين من شيت الـ HR (صفحة السجل): بتدخل معتمدة على طول
 export function insuranceEvent(a, { branch, site, code, name, nid, ins, move, date, num, wage, note }) {
   return { kind: "insurance", status: "approved", source: "page", branch, site: site || "", code, name: name || "", nid, ins, move, date,

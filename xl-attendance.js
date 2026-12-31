@@ -51,6 +51,17 @@ export function jobOn(rec, date) {
   for (const c of ch) { if (c.eff > date && typeof c.from === "string" && c.from) job = c.from; else if (c.eff <= date) break; }
   return job;
 }
+// نوع العامل (اساسي / يومية / بديل راحات) في يوم معيّن: لو اتحوّل بعد اليوم ده بيرجع للنوع اللي كان قبل التحويل (31-12).
+// النوع بيتغير من يوم التحويل نفسه (on) في كل الشركات — مش من أول الشهر زي الوظيفة.
+export function typeOn(rec, date) {
+  if (!rec || !date) return "";
+  if (date < REC_START) return rec.type || "";
+  const ch = (rec.history || []).filter(h => h && h.kind === "change" && h.to?.type && h.from?.type && h.on)
+    .map(h => ({ on: String(h.on), from: h.from.type })).sort((a, b) => b.on.localeCompare(a.on));   // الأحدث الأول
+  let type = rec.type || "";
+  for (const c of ch) { if (c.on > date) type = c.from; else break; }
+  return type;
+}
 const pjBase = pj => clean(String(pj || "").split(" / ")[0]);
 export const sameJob = (a, b) => arNorm(pjBase(a)) === arNorm(pjBase(b));
 // سطر المخطط لوظيفة السجل: لو نفس الوظيفة الأساسية اللي في سطر الشيت بيفضل سطر الشيت (عشان القسم/التقسيم)
