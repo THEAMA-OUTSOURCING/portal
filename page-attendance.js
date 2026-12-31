@@ -4,6 +4,7 @@ import { openPrintView, openOrderEditor, printOrder, secsForJob, secOptions, wit
 import { sitePlan, siteSections, withFixed } from './plan.js?v=20261213a';   // المطلوب (شيت الاحتياج أو المخطط الثابت) وأقسامه
 import * as FORCE from './force.js?v=20261206a';   // طلبات القوة: بناء الطلب + الطلب المفتوح + الإلغاء (الخطوة 6)
 import { cleanEntries } from './entries.js?v=20261224a';
+import { openDays, isBack, winStart } from './att-days.js?v=20261231a';   // أيام مستنياك (31-12)
 
 
 const $ = id => document.getElementById(id);
@@ -46,12 +47,66 @@ async function loadLate() {
   S.lateCount = 0;
   const site = S.site, date = S.date; let n = 0;
   try {
-    const month = date.slice(0, 7);
-    const days = await siteDays(site, month + "-01", month + "-31");
-    days.forEach(d => { const x = d.data(); if ((S.regional ? x.review_late : x.late) && x.date !== date) n++; });
+    const month = date.slice(0, 7), w = month + "-01" >= winStart() ? await winDays(site) : null;   // الشهر جوه نافذة «أيام مستنياك»: نفس القراية
+    const days = w ? Object.values(w).filter(x => x.date.startsWith(month)) : (await siteDays(site, month + "-01", month + "-31")).map(d => d.data());
+    days.forEach(x => { if ((S.regional ? x.review_late : x.late) && x.date !== date) n++; });
   } catch (e) { n = 0; }
   if (site === S.site && date === S.date) S.lateCount = n;
 }
+// ===== أيام مستنياك (31-12): اللي لسه ماترفعش أو رجع للمشرف، وللإقليمي اللي مستني مراجعته — كل مواقع الحساب في آخر 35 يوم =====
+// كان اليوم الناقص مابيبانش غير لو حد اختار تاريخه بإيده، واليوم اللي رجع للمشرف مكانش بيوصله عنه حاجة
+const WIN = {}, WIN_TTL = 10 * 60 * 1000;   // { موقع: { t, p, days } }
+function winDays(site) {
+  const c = WIN[site];
+  if (c && Date.now() - c.t < WIN_TTL) return c.p;
+  const n = WIN[site] = { t: Date.now(), days: c?.days || null };
+  n.p = siteDays(site, winStart(), ymd(new Date())).then(ds => {
+    n.days = Object.fromEntries(ds.map(d => { const { site, date, status, source, late, review_late, reopened_at, confirmed_at } = d.data(); return [date, { site, date, status, source, late, review_late, reopened_at, confirmed_at }]; }));
+    return n.days;
+  });
+  n.p.catch(() => { if (WIN[site] === n) delete WIN[site]; });
+  return n.p;
+}
+const waitSites = () => S.admin || S.office ? [] : S.sites.filter(s => ATT_SITES.includes(s));
+let waitHol = {};
+async function loadWait() {
+  const sites = waitSites(); if (!sites.length) return;
+  const months = [...new Set([winStart().slice(0, 7), ymd(new Date()).slice(0, 7)])];   // 35 يوم = شهرين بالكتير، أو 3 لو فبراير في النص
+  if (months.length === 2) { const d = new Date(months[0] + "-01T00:00:00"); d.setMonth(d.getMonth() + 1); const mid = ymd(d).slice(0, 7); if (mid !== months[1]) months.push(mid); }
+  await Promise.all([...months.map(m => getDoc(doc(db, "holidays", m)).then(h => { if (h.exists()) Object.assign(waitHol, h.data().days || {}); }, () => {})),
+    ...sites.map(s => winDays(s).catch(() => {}))]);
+  renderWait();
+}
+// اليوم المفتوح: آخر نسخة من السيرفر بتتحط في القايمة من غير قراية تانية
+function winPatch(site, date, x) {
+  const c = WIN[site]; if (!c?.days || date < winStart()) return;
+  if (x) c.days[date] = { ...x, entries: undefined, pages: undefined }; else delete c.days[date];
+  renderWait();
+}
+function renderWait() {
+  const sites = waitSites(), all = sites.flatMap(s => WIN[s]?.days ? openDays(WIN[s].days, waitHol).map(x => ({ site: s, ...x })) : []);
+  const failed = sites.filter(s => !WIN[s]);
+  const G = S.regional ? [["wait", "مستنية مراجعتك"], ["none", "المشرف لسه مارفعهاش"], ["back", "رجعت للمشرف يعدّلها"]]
+    : [["back", "رجعتلك تعدّلها وتأكّدها تاني"], ["none", "لسه ماترفعتش"]];
+  const mine = all.filter(x => x.state === G[0][0] || (!S.regional && x.state === "none"));
+  $("wait-card").classList.toggle("hidden", !G.some(([k]) => all.some(x => x.state === k)) && !failed.length);
+  $("wait-n").textContent = mine.length ? cnt(mine.length, "يوم") : "مفيش";
+  const end = d => { const x = new Date(d + "T00:00:00"); x.setDate(x.getDate() + 2); return dTxt(ymd(x)); };
+  $("wait-list").innerHTML = G.map(([k, t]) => {
+    const xs = all.filter(x => x.state === k).sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site)); if (!xs.length) return "";
+    return `<div class="grp">${t} — ${cnt(xs.length, "يوم")}</div>` + xs.map(x => `<button type="button" class="wait-d" data-ws="${esc(x.site)}" data-wd="${esc(x.date)}">
+      <span><b>${esc(dTxt(x.date, { day: true }))}</b>${sites.length > 1 ? ` <small>${esc(x.site)}</small>` : ""}</span>
+      <span class="pill ${k !== "back" && x.due ? "p-err" : "p-wait"}">${k === "back" ? "رجع للتعديل" : x.due ? "عدّى ميعاده" : "آخر ميعاد " + esc(end(x.date))}</span></button>`).join("");
+  }).join("") + (failed.length ? `<p class="muted">مش قادر أقرا أيام ${esc(failed.join("، "))} — اتأكد من النت وافتح الصفحة تاني.</p>` : "");
+}
+$("wait-list").addEventListener("click", e => {
+  const b = e.target.closest("[data-wd]"); if (!b) return;
+  const ch = $("site").value !== b.dataset.ws;
+  $("date").value = b.dataset.wd;
+  if (ch) { $("site").value = b.dataset.ws; $("site").dispatchEvent(new Event("change")); } else openDay();
+  $("date").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && waitSites().some(s => !WIN[s] || Date.now() - WIN[s].t > WIN_TTL)) loadWait(); });
 const ORD = ["الأولى", "التانية", "التالتة", "الرابعة", "الخامسة", "السادسة", "السابعة", "التامنة", "التاسعة", "العاشرة"];
 const ordinal = n => ORD[n - 1] || `رقم ${n}`;
 
@@ -86,6 +141,7 @@ onAuthStateChanged(auth, async user => {
   if (S.office) $("m-add").innerHTML = '<i class="ti ti-user-plus"></i> إضافة عامل جديد';
   syncResign();
   await openDay();
+  loadWait();
   if (!S.office) lvWatch();
 });
 $("site").addEventListener("change", openDay);
@@ -157,6 +213,7 @@ async function openDay() {
   S.unsubDay = onSnapshot(doc(db, "att_days", S.site + "__" + S.date), { includeMetadataChanges: true }, snap => {
     if (snap.metadata?.hasPendingWrites) { show($("day-state"), "warn", "لسه بيتبعت للسيرفر… ماتقفلش الصفحة. لو النت مقطوع، اليوم لسه ماتسجلش."); return; }
     S.day = snap.exists() ? snap.data() : null;
+    if (!snap.metadata?.fromCache) winPatch(S.site, S.date, S.day);
     if (S.day?.entries) S.day.entries = cleanEntries(S.day.entries);   // حالة مش مفهومة كانت بتوقف الصفحة: بتبان «من غير حالة» وتتصلح بالتأكيد
     if (S.day) {
       // اللي المستخدم ده غيّره بإيده بس بيفضل، والباقي من آخر نسخة على السيرفر — كان بيفضل قديم ويتكتب فوق تعديل غيره
@@ -178,6 +235,7 @@ async function openDay() {
       if (S.day.status === "approved") show($("day-state"), "ok", S.admin ? "اليوم ده تم اعتماده من المحاسب. تقدر تعدّل فيه كأدمن، والاعتماد هيفضل زي ما هو." : "اليوم ده تم اعتماده من المحاسب، ومينفعش يتعدل.");
       else if (S.day.status === "reviewed") show($("day-state"), "ok", `${revBy(S.day.reviewed_email)} راجع اليوم ده${rt ? " (" + rt + ")" : ""}${S.day.review_late ? " (متأخر)" : ""}. ` + (S.admin ? "تقدر تعدّل فيه كأدمن، ومراجعة الإقليمي هتفضل زي ما هي." : S.regional ? "تقدر تعدّل وتراجع تاني لحد ما المحاسب يعتمده." : "مستني اعتماد المحاسب، ولو فيه تعديل كلّم الإقليمي."));
       else show($("day-state"), "ok", `المشرف أكد اليوم ده${t ? " — " + t : ""}${S.day.late ? " (متأخر)" : ""}. ` + (S.regional ? "راجعه وأكد عشان يروح للمحاسب." : "مستني مراجعة الإقليمي، وتقدر تعدّل لحد ما يراجعه."));
+      if (isBack(S.day)) show($("day-state"), "warn", S.regional ? "اليوم ده رجع للمشرف يعدّله ويأكّده تاني — لسه ماأكدوش." : S.admin ? "اليوم ده رجع للمشرف ولسه ماأكدوش تاني." : "اليوم ده رجعلك تعدّله: استبدل الصور الغلط أو عدّل الحالات، وأكّد تاني.");
     }
     $("refresh-box").classList.toggle("hidden", !(S.admin && S.timed && S.day));
     render();
@@ -766,7 +824,7 @@ function render() {
   if (missing && S.pages.some(p => p.status === "done")) msgs.push(missing === 1 ? "عامل واحد مالوش صف في أي صورة — اتأكد إنك صوّرت كل الصفحات، أو حدد حالته بإيدك."
     : `${cnt(missing, "عامل", fmt)} مالهمش صف في أي صورة — اتأكد إنك صوّرت كل الصفحات، أو حدد حالتهم بإيدك.`);
   if (S.over.length) msgs.push("الحاضرين عدّوا العدد المطلوب: " + S.over.map(o => `${o.job} ${fmt(o.n)} والمطلوب ${fmt(o.plan)}`).join("، ") + ". حدد مين اللي مش هيتحسب (علّم عليه غياب).");
-  if (reopened() && S.day.status === "confirmed" && !S.admin) msgs.unshift("اليوم ده اترجعلك تعدّله من الأول — استبدل الصور الغلط وأكّد تاني. التأخير مش هيتحسب عليك في اليوم ده.");
+  if (isBack(S.day) && !S.admin) msgs.unshift("اليوم ده اترجعلك تعدّله من الأول — استبدل الصور الغلط وأكّد تاني. التأخير مش هيتحسب عليك في اليوم ده.");
   if (msgs.length) show($("checks"), "warn", msgs.join("\n")); else hide($("checks"));
   const btn = $("confirm");
   btn.disabled = open > 0 || busy > 0 || lockedForMe();
@@ -809,7 +867,7 @@ $("back-sup").addEventListener("click", async () => {
   try {
     const u = auth.currentUser;
     await updateDoc(doc(db, "att_days", S.site + "__" + S.date), { status: "confirmed", reopened_by: u.uid, reopened_email: actorEmail(u), reopened_at: serverTimestamp() });
-    show($("c-msg"), "ok", "اليوم رجع للمشرف ✓ — بلّغه يستبدل الصور ويأكد تاني.");
+    show($("c-msg"), "ok", "اليوم رجع للمشرف ✓ — هيوصله إشعار على الجرس، وهيلاقيه في «أيام مستنياك» يعدّله ويأكد تاني.");
   } catch (err) {
     show($("c-msg"), "err", "مارجعش: " + (err.code === "permission-denied" ? "مفيش صلاحية." : err.message));
   }
@@ -1963,7 +2021,7 @@ $("fm-send").addEventListener("click", async () => {
 
 // ===== طلبات الإجازة والمرضي (المشرف بيرفع ← HR تيما ← العميل) =====
 // الطلب بيتسجل في hr_events (source = supervisor) بنفس شكل حالات الشرقية والإكسيل، فصفحة hr.html والتقارير بيقروه زيهم.
-const LV = { who: null, img: "", imgFile: null, pages: [], list: [], unsub: null, site: "", evs: [], evUnsub: null };
+const LV = { who: null, img: "", imgFile: null, pages: [], list: [], unsub: null, site: "", evs: [], evUnsub: null, main: [], rest: [], restUnsub: null };
 // طلبات القوة (إضافة / خروج / تغيير) في نفس القايمة — بشكل الحالات: from = التاريخ، status بنفس معاني الإجازة
 const WE_TY = { hire: "إضافة", leave: "خروج", change: "تغيير" };
 function weItem(e) {
@@ -1988,6 +2046,7 @@ const LV_GROUPS = [
   { k: "returned", t: "تم ردها — محتاجة تستكمل", f: e => e.status === "returned" },
   { k: "pending", t: "مستني الـ HR", f: e => e.status === "pending" },
   { k: "client_wait", t: "في انتظار الموافقة", f: e => e.status === "client_wait" },
+  { k: "client_cut", t: "مرضي العميل ماوافقش عليه كله", f: e => !!lvCut(e) },
   { k: "leave_ok", t: "إجازات تم الاعتماد", f: e => e.type === "leave" && e.status === "approved" },
   { k: "leave_no", t: "إجازات مرفوضة", f: e => e.type === "leave" && e.status === "rejected" },
   { k: "sick_ok", t: "مرضي تم الاعتماد", f: e => e.type === "sick" && e.status === "approved" },
@@ -1995,12 +2054,15 @@ const LV_GROUPS = [
   { k: "we_ok", t: "إضافة / خروج / تغيير — تم الاعتماد", f: e => e.we && e.status === "approved" },
   { k: "we_no", t: "إضافة / خروج / تغيير — مرفوض", f: e => e.we && e.status === "rejected" },
 ];
+// رد العميل بالنقص: الحالة بتتقفل «معتمد» بعدد الأيام (حتى لو 0) — كانت بتبان «تم الاعتماد» زي أي حالة
+const lvCut = e => { if (e.we || e.type !== "sick" || e.status !== "approved") return null; const d = e.client?.decision;
+  return d === "rejected" || (e.approved_days != null && +e.approved_days <= 0 && +e.days > 0) ? ["العميل رفضه", "p-err"] : d === "partial" || (e.approved_days != null && +e.approved_days < +e.days) ? ["العميل وافق على جزء", "p-warn"] : null; };
 const LV_OPEN = new Set(["returned", "pending"]);   // البنود المفتوحة بتفضل مفتوحة مع كل تحديث للقايمة
 const lvWorkDays = (f, t) => { let n = 0; for (let d = new Date(f + "T12:00"); d <= new Date(t + "T12:00"); d.setDate(d.getDate() + 1)) if (d.getDay() !== 5) n++; return n; };
 function lvWatch() {
   const site = $("site").value;
   if (site === LV.site && LV.unsub) return;
-  LV.unsub?.(); LV.unsub = null; LV.evUnsub?.(); LV.evUnsub = null; LV.site = site; LV.list = []; LV.evs = []; renderLvList();
+  LV.unsub?.(); LV.unsub = null; LV.evUnsub?.(); LV.evUnsub = null; LV.restUnsub?.(); LV.restUnsub = null; LV.site = site; LV.list = []; LV.main = []; LV.rest = []; LV.evs = []; renderLvList();
   if (!site) return;
   // ت5: المفتوح كله + اللى اتقفل في آخر 3 شهور بس (كان بيحمّل كل الطلبات من أول يوم، والعدد بيزيد كل شهر).
   // لو الـ Index بتاع الاستعلام بالتاريخ لسه مااتعملش، بيرجع للتحميل القديم (كله) لحد ما يتعمل
@@ -2013,13 +2075,20 @@ function lvWatch() {
     LV.evs = docs.map(d => weItem({ id: d.id, ...d.data() })).filter(Boolean); renderLvList();
     RT.list = docs.map(d => ({ id: d.id, ...d.data() })).filter(e => e.kind === "hire" && e.status === "returned"); renderRet();
   }, () => {});
+  LV.restUnsub = onSnapshot(query(hr, where("sup", "==", true), where("site", "==", site)), snap => {
+    LV.rest = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => e.status === "client_wait" || (e.to || "") >= cutDay); lvMerge();
+    if (LV.who) { lvTypeUi(); lvCheck(); }   // الباقي وصل والمشرف فاتح طلب لنفس العامل
+  }, e => console.warn("باقي حالات المرضي:", e.code));
   LV.unsub = watchMerged([
     query(hr, where("source", "==", "supervisor"), where("site", "==", site), where("status", "in", ["pending", "client_wait"])),
     query(hr, where("source", "==", "supervisor"), where("site", "==", site), where("to", ">=", cutDay))
   ], query(hr, where("source", "==", "supervisor"), where("site", "==", site)), docs => {
-    LV.list = docs.map(d => ({ id: d.id, ...d.data() })); renderLvList();
+    LV.main = docs.map(d => ({ id: d.id, ...d.data() })); lvMerge();
   }, err => show($("lv-msg"), "err", "مش قادر أقرا الطلبات: " + (err.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : err.message)));
 }
+// باقي حالة المرضي بعد مرحلة العميل (split): السيرفر بيعلّم اللي أصلها طلب مشرف (sup). من غيرها المشرف كان فاكر الطلب خلص،
+// فيبعت امتداد على أيام متسجلة أو الامتداد يترفض. لو القواعد الجديدة لسه مااتنشرتش: القايمة بتفضل زي الأول
+function lvMerge() { LV.list = LV.main.concat(LV.rest); renderLvList(); }
 const LV_KEEP_DAYS = 92;
 // كذا استعلام مع بعض (المستند بيظهر مرة واحدة)، ولو واحد منهم محتاج Index مش معمول (failed-precondition)
 // بيوقفهم ويشغّل الاستعلام القديم بداله. بيرجّع دالة الإيقاف
@@ -2045,14 +2114,16 @@ function renderLvList() {
   const rows = LV.list.concat(LV.evs).filter(e => (e.to || e.from || "") >= c || e.status === "pending" || e.status === "client_wait")
     .sort((a, b) => String(b.from).localeCompare(String(a.from)));
   const item = e => {
-    const [st, cls] = LV_ST[e.status] || [esc(e.status), "p-grey"];
+    const cut = lvCut(e), [st, cls] = cut || LV_ST[e.status] || [esc(e.status), "p-grey"];
     const moved = e.original && (e.original.from !== e.from || e.original.to !== e.to)
       ? `<div class="muted">اتعدلت من ${esc(dTxt(e.original.from))} → ${esc(dTxt(e.original.to))}</div>` : "";
-    const why = (e.status === "rejected" || e.status === "returned") && e.note ? `<div class="muted">السبب: ${esc(e.note)}</div>` : "";
+    const why = (e.status === "rejected" || e.status === "returned") && e.note ? `<div class="muted">السبب: ${esc(e.note)}</div>`
+      : cut ? `<div class="muted">الأيام اللي العميل ماوافقش عليها بتتسجل غياب.${e.client?.note ? ` السبب: ${esc(e.client.note)}` : ""}</div>` : "";
+    const rest = e.source === "split" ? `<div class="muted">باقي طلب بعته قبل كده — مش محتاج تبعته تاني.</div>` : "";
     return `<div style="border-bottom:1px solid #eee;padding:8px 0;"><div class="row" style="justify-content:space-between;">
       <b>${esc(e.name)}</b><span><span class="pill p-grey">${lvTyTxt(e)}</span> <span class="pill ${cls}">${st}</span></span></div>
       ${e.we ? `<div class="muted">${esc(dTxt(e.from))}${e.detail ? " — " + esc(e.detail) : ""}</div>`
-        : `<div class="muted">من ${esc(dTxt(e.from))} لحد ${esc(dTxt(e.to))} — ${esc(cnt(e.days, "يوم"))}${e.approved_days != null && +e.approved_days < +e.days ? ` (العميل اعتمد ${esc(e.approved_days)})` : ""}</div>`}${moved}${why}</div>`;
+        : `<div class="muted">من ${esc(dTxt(e.from))} لحد ${esc(dTxt(e.to))} — ${esc(cnt(e.days, "يوم"))}${e.approved_days != null && +e.approved_days < +e.days ? ` (العميل اعتمد ${esc(e.approved_days)})` : ""}</div>`}${moved}${rest}${why}</div>`;
   };
   const used = new Set();
   const groups = LV_GROUPS.map(g => { const list = rows.filter(e => !used.has(e) && g.f(e)); list.forEach(e => used.add(e)); return { ...g, list }; });

@@ -178,6 +178,10 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
 .seg button{min-height:38px;padding:4px 11px;border-radius:9px;background:transparent;font-weight:500;}
 .seg button[aria-pressed=true]{font-weight:700;}
 @media(max-width:380px){.seg button{padding:4px 8px;font-size:12.5px;}}
+/* أيام مستنياك */
+.wait-d{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:8px 6px;border:0;border-bottom:1px solid #f0efe9;background:none;font:inherit;text-align:right;cursor:pointer;}
+.wait-d:hover{background:#f8f9fa;} .wait-d small{color:#6a6e75;} .wait-d b{white-space:nowrap;}
+#wait-list{max-height:420px;overflow:auto;}
 /* السطر اللي فوق زرار التأكيد */
 .c-sum{text-align:center;font-size:13px;color:#4a4e55;margin-bottom:6px;}
 .c-sum b{color:#1d2024;}
@@ -237,6 +241,11 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
         <span class="muted" style="font-size:12px;">للأدمن: بعد إعادة قراءة الصور — بيحدّث الساعات ويضيف البدلاء الحاضرين الجداد، من غير ما يغيّر حالة اليوم أو قرارات المشرف</span>
         <div class="msg" id="refresh-msg" style="white-space:pre-line;" role="status" aria-live="polite"></div></div>
     </div>
+
+    <details class="card fold hidden" id="wait-card" open>
+      <summary><span class="fold-ic"><i class="ti ti-calendar-check"></i></span><span class="fold-t"><h2>أيام مستنياك</h2><small>دوس على اليوم يتفتح على طول</small></span><span class="fold-badge" id="wait-n"></span></summary>
+      <div id="wait-list"></div>
+    </details>
 
     <div class="card" id="upload-card">
       <h2>صور الكشف</h2>
@@ -466,7 +475,7 @@ details.plan #plan-box{background:#fff;border-radius:12px;padding:4px 6px;}
   </div>
 </div>
 
-<script type="module" src="page-attendance.js?v=20261224a"></script>
+<script type="module" src="page-attendance.js?v=20261231a"></script>
 <script src="attendance-ui.js?v=20261124e"></script>
 </body>
 </html>
