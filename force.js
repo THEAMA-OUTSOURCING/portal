@@ -82,6 +82,15 @@ export function returnDecision(list, days, left = "") {
     .map(e => ymdOf(dayOf(e.decided_at) || dayOf(e.cancelled_at) || dayOf(e.applied_at) || dayOf(e.created_at))).filter(d => d && d > left).sort().pop() || "";
   return { send: !no || (days || []).some(d => d > no), open: null, after: no };
 }
+// ===== الفيش قبل الكود (قرار محمود 31-12) =====
+// nw = مستند new_workers بتاع الرقم القومي (null = مش موجود). بيرجّع:
+// "" = مالوش متابعة (إكسيل / شرقية / سويفل، أو العامل ده تبع طلب تاني) — تنبيه بس، ok = اترفع، exception = استثناء الأدمن، missing = مايتعتمدش.
+// نفس ربط السيرفر (record_events.py — _nw_link وfiche_problem): رقم الطلب، ولو قديم من غيره: نفس الموقع
+export function ficheOf(e, nw) {
+  if (!e || e.kind !== "hire" || !nw) return "";
+  if (nw.event_id ? nw.event_id !== e.id : ![e.site, e.branch].filter(Boolean).includes(nw.site)) return "";
+  return nw.fiche ? "ok" : nw.fiche_exception ? "exception" : "missing";
+}
 // حركة تأمين من شيت الـ HR (صفحة السجل): بتدخل معتمدة على طول
 export function insuranceEvent(a, { branch, site, code, name, nid, ins, move, date, num, wage, note }) {
   return { kind: "insurance", status: "approved", source: "page", branch, site: site || "", code, name: name || "", nid, ins, move, date,

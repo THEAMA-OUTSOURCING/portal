@@ -4,6 +4,7 @@ import { secsForJob, secOptions } from './sheet.js?v=20261203a';
 import { sitesOf, siteInfo } from './sites.js?v=20261209a';   // مواقع شيبسي وصفات المواقع (config/sites)
 import { insStart } from './ins-review.js?v=20261230a';   // تاب «التأمينات» (استمارات س1 / س6 — 30-12)
 import { absStart } from './absence.js?v=20261230a';   // تاب «الغياب» (تقرير الغياب — 6-12)
+import * as FORCE from './force.js?v=20261231b';   // الفيش قبل الكود (31-12)
 const $ = id => document.getElementById(id);
 function show(el, t, x) { el.className = "msg show " + t; el.textContent = x; if (el.id === "msg") toast(el, t, x); }
 // رسالة «اعتماد الحالات» مكانها فوق القايمة: لو الـ HR نازل تحت بتظهر كمان في آخر الشاشة
@@ -1128,6 +1129,20 @@ const wqSite = e => e.branch || e.site;
 const wqTypes = e => WQ_TYPES.filter(t => typeOk(wqSite(e), t));
 // الوظيفة اختيار من القايمة الثابتة بس (shared.js — JOBS) — مفيش كتابة حرة
 const wqJobs = e => jobsFor(wqSite(e), e.company);
+// الفيش قبل الكود (محمود 31-12): كل طلب إضافة مستني بيتقرا معاه new_workers/{الرقم القومي} — live، فأول ما المشرف يرفع الفيش الكارت بيتفتح
+const WQ_NW = new Map();   // الرقم القومي ← المستند / null (مش موجود) / undefined (لسه بيتقرا)
+function wqNwWatch() {
+  for (const e of WQ.open.values()) {
+    if (e.kind !== "hire" || e.status === "approved" || !/^\d{14}$/.test(e.nid || "") || WQ_NW.has(e.nid)) continue;
+    WQ_NW.set(e.nid, undefined);
+    onSnapshot(doc(db, "new_workers", e.nid), d => { WQ_NW.set(e.nid, d.exists() ? d.data() : null); wqRender(); },
+      () => { WQ_NW.set(e.nid, null); wqRender(); });   // في فرع تاني أو مش مسموح: السيرفر بيتأكد وقت الاعتماد
+  }
+}
+const wqFiche = e => FORCE.ficheOf(e, WQ_NW.get(e.nid));
+const wqOpenHire = e => e.kind === "hire" && ["pending", "error"].includes(e.status);
+const wqFicheTxt = e => ({ ok: ["ok", "الفيش اترفع ✓"], exception: ["warn", "الفيش: استثناء من الأدمن"], missing: ["err", "الفيش لسه ماترفعش — الاعتماد مقفول لحد ما المشرف يرفعه من صفحة الحضور."] })[wqFiche(e)]
+  || (WQ_NW.get(e.nid) === undefined && /^\d{14}$/.test(e.nid || "") ? null : ["warn", "الفيش مش متابَع في الطلب ده — اتأكد إنه عندك قبل الاعتماد."]);
 const WQ_FIELD = { type: "النوع", job: "الوظيفة", site: "الموقع" };
 // القسم (المواقع المتقسمة): اختيار من أقسام الوظيفة في «ترتيب الكشف» (sheet_order/{الموقع}) — مفتاح العامل الجديد «N+الرقم القومي»
 const WQ_ORD = {};
@@ -1145,7 +1160,7 @@ function wqSecRefresh(card) {
   sel.innerHTML = secOptions(secs, secs.includes(sel.value) ? sel.value : wqSecNow(e));
   sel.closest(".wq-secf")?.classList.toggle("hidden", !secs.length);
 }
-const WQ_REASONS = ["استقالة", "انقطاع", "نقل لموقع تاني", "فصل", "أخرى"];
+const WQ_REASONS = ["استقالة", "انقطاع", "نقل لموقع تاني", "فصل", "أخرى"];   // «بلاك ليست»: من السيرفر بس (record_events.py)
 function wqQ(...w) {
   const c = collection(db, "worker_events");
   return SCOPED ? query(c, ...w, where("branch", "in", SCOPED)) : query(c, ...w);
@@ -1235,18 +1250,20 @@ function wqCard(e) {
     e.status === "rejected" && e.decision_note && `سبب الرفض: ${e.decision_note}`,
     e.status === "returned" && `تم رده للمشرف: ${e.decision_note || WQ_RET[e.return_reason] || ""}`,
     e.completed_at && e.status !== "returned" && `المشرف استكمل (${wqDate(e.completed_at)}) — كان ناقص: ${WQ_RET[e.return_reason] || e.return_reason || ""}${e.completion_note ? "\nرد المشرف: " + e.completion_note : ""}`].filter(Boolean);
-  const src = e.source === "page" ? "" : /^sharqia_attendance_\d{4}_\d{2}$/.test(e.source || "") ? ` — من حضور الشرقية 2 ${["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"][+e.source.slice(-2) - 1] || ""}` : e.source === "excel" && e.company === "sharqia" ? ` — من حضور الشرقية (كود الشرقية ${e.portal_code || "—"}: كمّل ${e.nid ? "" : "الرقم القومي و"}التليفون)` : e.source === "excel" ? ` — من إكسيل ${e.company === "chipsy" ? "شيبسي" : "الإمداد"} (اكتب التليفون)` : " — من التعديلات القديمة";
+  const src = e.source === "page" ? "" : /^sharqia_attendance_\d{4}_\d{2}$/.test(e.source || "") ? ` — من حضور الشرقية 2 ${["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"][+e.source.slice(-2) - 1] || ""}` : e.source === "excel" && e.company === "sharqia" ? ` — من حضور الشرقية (كود الشرقية ${e.portal_code || "—"}: كمّل ${e.nid ? "" : "الرقم القومي و"}التليفون)` : e.source === "excel" ? ` — من إكسيل ${e.company === "chipsy" ? "شيبسي" : "الإمداد"} (اكتب التليفون)` : e.source === "blacklist" ? " — من البلاك ليست" : " — من التعديلات القديمة";
+  const fi = wqOpenHire(e) ? wqFicheTxt(e) : null, noFi = wqOpenHire(e) && wqFiche(e) === "missing";
   return `<div class="ev" data-wq="${esc(e.id)}">${img}
     <div class="bd">
       <div class="row" style="justify-content:space-between;align-items:center;"><span class="nm">${esc(e.name || e.code || "")}</span>
         <span><span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${esc(wqStTxt(e))}</span></span></div>
       <div class="muted" style="font-size:12px;">${esc(e.site || e.branch || "")}${e.branch && e.branch !== e.site ? " — " + esc(e.branch) : ""} — ${esc(e.by_email || "")} ${wqDate(e.created_at)}${src}</div>
       ${wqFields(e, edit)}
+      ${fi ? `<div data-wqfi class="${fi[0] === "ok" ? "muted" : "warn"}"${fi[0] === "err" ? ' style="color:#a32d2d;font-weight:600;"' : ""}>${esc(fi[1])}${noFi && WQ.role === "admin" ? ` <button class="btn sec small" data-wqfex="${esc(e.nid)}">استثناء</button>` : ""}</div>` : ""}
       ${notes.map(n => `<div class="warn" style="white-space:pre-line;">${esc(n)}</div>`).join("")}
     </div>
     ${edit ? `<div class="ft" style="flex-wrap:wrap;">
       ${wqOwn(e) ? `<span class="muted" style="font-size:12px;flex-basis:100%;">الطلب ده انت اللى باعته — مستنى اعتماد الـ HR. تقدر تعدّله أو ترفضه.</span>`
-        : `<button class="btn ok small" data-wqok="${esc(e.id)}">اعتماد</button>`}
+        : `<button class="btn ok small" data-wqok="${esc(e.id)}" ${noFi ? 'disabled title="الفيش لسه ماترفعش"' : ""}>اعتماد</button>`}
       <button class="btn sec small" data-wqsave="${esc(e.id)}">حفظ التعديل</button>
       <select data-wqr aria-label="سبب الرد للمشرف" style="padding:4px 6px;font-size:12px;border:1px solid #ddd;border-radius:8px;">
         <option value="">— السبب (إجباري للرفض أو الإرجاع) —</option>
@@ -1266,21 +1283,23 @@ function wqCard(e) {
   </div>`;
 }
 function wqRow(e) {
-  const src = e.source === "page" ? "" : /^sharqia_attendance_\d{4}_\d{2}$/.test(e.source || "") ? ` — من حضور الشرقية 2 ${["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"][+e.source.slice(-2) - 1] || ""}` : e.source === "excel" && e.company === "sharqia" ? ` — من حضور الشرقية (كود الشرقية ${e.portal_code || "—"}: كمّل ${e.nid ? "" : "الرقم القومي و"}التليفون)` : e.source === "excel" ? ` — من إكسيل ${e.company === "chipsy" ? "شيبسي" : "الإمداد"} (اكتب التليفون)` : " — من التعديلات القديمة";
+  const src = e.source === "page" ? "" : /^sharqia_attendance_\d{4}_\d{2}$/.test(e.source || "") ? ` — من حضور الشرقية 2 ${["يناير", "فبراير", "مارس", "ابريل", "مايو", "يونيو", "يوليو", "اغسطس", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر"][+e.source.slice(-2) - 1] || ""}` : e.source === "excel" && e.company === "sharqia" ? ` — من حضور الشرقية (كود الشرقية ${e.portal_code || "—"}: كمّل ${e.nid ? "" : "الرقم القومي و"}التليفون)` : e.source === "excel" ? ` — من إكسيل ${e.company === "chipsy" ? "شيبسي" : "الإمداد"} (اكتب التليفون)` : e.source === "blacklist" ? " — من البلاك ليست" : " — من التعديلات القديمة";
   return `<button type="button" class="wq-row ${WQ.sel === e.id ? "on" : ""}" data-wqopen="${esc(e.id)}">
     <div class="row" style="justify-content:space-between;align-items:center;gap:6px;"><span class="nm">${esc(e.name || e.code || "")}</span>
-      <span>${wqTwins(e).length ? `<span class="pill s-error" title="نفس العامل عليه طلب تاني مفتوح">طلبين</span> ` : ""}<span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${esc(wqStTxt(e))}</span></span></div>
+      <span>${wqTwins(e).length ? `<span class="pill s-error" title="نفس العامل عليه طلب تاني مفتوح">طلبين</span> ` : ""}${wqOpenHire(e) && wqFiche(e) === "missing" ? `<span class="pill s-returned">مستني الفيش</span> ` : ""}<span class="pill t-${cls(e.kind)}">${WQ_KIND[e.kind] || esc(e.kind)}</span> <span class="pill s-${cls(e.status)}">${esc(wqStTxt(e))}</span></span></div>
     <div class="muted">${esc(e.site || e.branch || "")}${e.branch && e.branch !== e.site ? " — " + esc(e.branch) : ""} — ${wqDate(e.created_at)}${src}</div></button>`;
 }
 function wqRender() {
   const all = [...WQ.open.values()];
+  wqNwWatch();
   const list = WQ.view === "open" ? all.filter(e => e.status !== "returned") : WQ.view === "returned" ? all.filter(e => e.status === "returned") : WQ.hist;
   const k = $("wq-kind").value, q = $("wq-q").value.trim();
   const rows = list.filter(e => (!k || e.kind === k)
     && (!q || [e.name, e.code, e.nid, e.site, e.branch, e.portal_code].some(v => String(v || "").includes(q))))
     .sort((a, b) => (a.status === "error" ? 0 : 1) - (b.status === "error" ? 0 : 1) || (a.created_at?.seconds || 0) - (b.created_at?.seconds || 0));
   const nOpen = all.filter(e => e.status !== "approved" && e.status !== "returned").length;
-  $("wq-count").textContent = nOpen ? nOpen + " مستني" : "";
+  const nFi = all.filter(e => wqOpenHire(e) && wqFiche(e) === "missing").length;
+  $("wq-count").textContent = nOpen ? nOpen + " مستني" + (nFi ? ` (${nFi} منهم مستني الفيش)` : "") : "";
   $("tn-force").textContent = nOpen || "";
   // قايمة أسامى تحت بعض — دوس على الاسم يفتح الكارت تحته.
   // اللي اتكتب في الكارت المفتوح بيفضل لو القايمة اتحدّثت (طلب تاني اتغير) — لنفس الطلب بس.
@@ -1348,8 +1367,15 @@ $("wq-list").onclick = async ev => {
     catch (err) { show($("wq-msg"), "err", "مارجعش: " + (err.code === "permission-denied" ? "يمكن اتنفذ خلاص، أو مش من فروعك." : err.message)); }
     return;
   }
+  if (ev.target.dataset.wqfex) {   // استثناء الفيش: الأدمن (القواعد: محمود بس) — نفس زرار «عمال جداد» في بيانات العمال
+    if (!await ask("تسمح للعامل ده ياخد كود ويتسجل حضوره من غير فيش؟", { ok: "استثناء" })) return;
+    try { await updateDoc(doc(db, "new_workers", ev.target.dataset.wqfex), { fiche_exception: true, fiche_exception_at: serverTimestamp() }); show($("wq-msg"), "ok", "اتسجل الاستثناء — الطلب يقدر يتعتمد."); }
+    catch (err) { show($("wq-msg"), "err", "ماتحفظش: " + (err.code === "permission-denied" ? "الاستثناء للأدمن بس." : err.message)); }
+    return;
+  }
   const ds = ev.target.dataset, id = ds.wqok || ds.wqsave || ds.wqno || ds.wqret; if (!id) return;
   const e = WQ.open.get(id); if (!e) return;
+  if (ds.wqok && wqFiche(e) === "missing") return show($("wq-msg"), "err", "الفيش لسه ماترفعش — الطلب مايتعتمدش قبله.");
   if (ds.wqok && wqOwn(e)) return show($("wq-msg"), "err", "الطلب ده انت اللى باعته — لازم الـ HR يعتمده.");
   const card = ev.target.closest("[data-wq]"), upd = wqEdits(card, e), u = auth.currentUser;
   const meta = { decided_by: u.uid, decided_email: actorEmail(u), decided_at: serverTimestamp() };

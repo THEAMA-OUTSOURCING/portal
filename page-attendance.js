@@ -1882,7 +1882,7 @@ $("idm-ok").addEventListener("click", async () => {
     $("idm").classList.add("hidden");
     show($("m-msg"), "ok", (ID.purpose !== "roster" ? `${d.name} اتسجل بديل.`
       : toRoster ? `${d.name} اتضاف للكشف (أساسي) بكود مؤقت.` : `${d.name} اتضاف لقايمة البدلاء (${typ}) بكود مؤقت.`)
-      + " الطلب راح للـ HR يعتمده وياخد كود.");
+      + " الطلب راح للـ HR، والكود هيطلع بعد ما ترفع الفيش ويعتمده.");
     render();
   } catch (err) {
     show($("idm-msg"), "err", err.code === "permission-denied" ? "مااتضافش: يمكن العامل ده اتضاف قبل كده — دوّر عليه في قايمة البدلاء." : err.message);

@@ -70,7 +70,7 @@ onAuthStateChanged(auth, async user => {
   S.role = role;
   // HR أو محاسب ليه فروع: بيانات العمال لفروعه بس
   S.scoped = ["hr", "accountant"].includes(role) && Array.isArray(claims.sites) && claims.sites.length ? claims.sites : null;
-  W_SITES = [...SUP_SITES, SHARQIA_SITE, ...(S.scoped ? [SWVL_SITE] : [])].filter(s => !S.scoped || S.scoped.includes(s));   // من جديد مع كل دخول (لو حساب تاني دخل من نفس الصفحة)
+  W_SITES = [...SUP_SITES, SHARQIA_SITE, SWVL_SITE].filter(s => !S.scoped || S.scoped.includes(s));   // من جديد مع كل دخول (لو حساب تاني دخل من نفس الصفحة)
   document.body.classList.toggle("view-only", role === "viewer");
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", role !== "admin"));
   // إضافة عامل جديد (سويفل / الشرقية): الأدمن و HR كل الفروع (عمال-الشرقية-الجداد 10-12)
@@ -1106,9 +1106,12 @@ async function rejectNew(nw, why) {
 // الشرقية للدخان: للمكتب اللي على كل الفروع بس. المصدر هو السجل الموحد (مش شيت الرواتب): مسموح «مشي» وتغيير الوظيفة،
 // والنوع والموقع لأ (الشرقية كلها أساسي، وموقعها «الشرقية للدخان» — والرولز مابتسمحش بنقل منها أو ليها)
 const SHARQIA_SITE = "الشرقية للدخان";
-const leaveOnly = site => site === SHARQIA_SITE;
+const leaveOnly = site => site === SHARQIA_SITE || site === SWVL_SITE;
 // الشرقية: مسموح «مشي» أو وظيفة جديدة بس (نفس النوع ونفس الموقع)
-const sharqiaBad = (w, type, site) => (leaveOnly(w.site) || leaveOnly(site)) && type !== "مشي" && (type !== w.type || site !== w.site);
+// سويفل (محمود 31-12): «مشي» بس، ومن الأدمن أو الـ HR
+const sharqiaBad = (w, type, site) => type === "مشي" ? (w.site === SWVL_SITE && S.role === "accountant" ? "خروج كابتن سويفل من الـ HR بس." : "")
+  : w.site === SWVL_SITE || site === SWVL_SITE ? "سويفل: تقدر تسجّل «مشي» بس — النوع والوظيفة والموقع مايتغيروش."
+  : (leaveOnly(w.site) || leaveOnly(site)) && (type !== w.type || site !== w.site) ? "الشرقية للدخان: تقدر تغيّر الوظيفة أو تسجّل «مشي» بس — النوع والموقع مايتغيروش." : "";
 let W_SITES = [...SUP_SITES, SHARQIA_SITE];
 // قوايم العمال (تعديلات / جداد / اتشالوا من الكشف): اللي ليه فروع بيقرا فروعه بس (الـ Rules بتطلب كده)
 const bySites = name => S.scoped ? query(collection(db, name), where("site", "in", W_SITES)) : collection(db, name);
@@ -1116,8 +1119,8 @@ const WS = { base: [], edit: null, pending: [] };
 const arNorm = s => String(s ?? "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 const typeLabel = t => ({ "اساسي": "أساسي" }[t] || t || "—");
 async function initWorkers() {
-  $("w-site").innerHTML = `<option value="">كل المواقع</option>` + W_SITES.filter(s => s !== SWVL_SITE).map(s => `<option>${esc(s)}</option>`).join("");
-  $("w-site2").innerHTML = W_SITES.filter(s => s !== SWVL_SITE).map(s => `<option>${esc(s)}</option>`).join("");
+  $("w-site").innerHTML = `<option value="">كل المواقع</option>` + W_SITES.map(s => `<option value="${esc(s)}">${esc(siteAr(s))}</option>`).join("");
+  $("w-site2").innerHTML = W_SITES.map(s => `<option value="${esc(s)}">${esc(siteAr(s))}</option>`).join("");
   $("w-from").value = today();
   const snaps = await Promise.all(W_SITES.map(s => getDoc(doc(db, "rosters_base", s)).catch(() => null)));
   WS.base = [];
@@ -1150,7 +1153,7 @@ function renderNew() {
   if (fOnly) {
     rows = WS.newAll.filter(x => ficheLate(x)).sort((a, b) => ficheLate(a).due - ficheLate(b).due);
     const over = rows.filter(x => ficheLate(x).left < 0).length;
-    $("w-new-fiche-n").textContent = `${over} فيش مهلته خلصت (الحضور موقوف لحد ما يترفع)، و${rows.length - over} مهلته بتخلص النهارده أو بكرة.`;
+    $("w-new-fiche-n").textContent = `${over} فيش مهلته خلصت (اللي لسه من غير كود حضوره موقوف وكوده مايطلعش قبل الفيش)، و${rows.length - over} مهلته بتخلص النهارده أو بكرة.`;
   } else {
     // اللي اتكوّد قبل السجل الموحد (رقمه القومي بقى في السجل بكود T) مش بيظهر هنا
     const inRecord = new Set(WS.base.filter(w => /^T\d+$/.test(String(w.tcode || w.code))).map(w => String(w.nid)));
@@ -1350,7 +1353,7 @@ function initBlacklist() {
       b.set(doc(db, "blacklist", nid), { on: true });
       b.set(doc(db, "blacklist_info", nid), { nid, name, reason: $("bl-reason").value, note: $("bl-note").value.trim(), by: u.uid, by_email: actorEmail(u), at: serverTimestamp() });
       await b.commit();
-      ["bl-nid", "bl-name", "bl-note"].forEach(i => $(i).value = ""); show($("bl-msg"), "ok", "اتضاف.");
+      ["bl-nid", "bl-name", "bl-note"].forEach(i => $(i).value = ""); show($("bl-msg"), "ok", "اتضاف. لو شغال دلوقتي، طلب خروج هيظهر للـ HR في «طلبات القوة» خلال دقيقتين.");
     } catch (e) { show($("bl-msg"), "err", "ماتضافش: " + (e.code === "permission-denied" ? "مش مسموح للحساب ده — لو اتكررت كلّم الإدارة." : e.message)); }
   };
   $("bl-list").onclick = async e => {
@@ -1423,7 +1426,7 @@ const ymdOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, 
 $("w-new")?.addEventListener("click", async e => {
   if (e.target.dataset.fex) {
     const on = e.target.dataset.on === "1";
-    if (on && !await ask("تسمح للعامل ده يتسجل حضوره من غير فيش؟")) return;
+    if (on && !await ask("تسمح للعامل ده ياخد كود ويتسجل حضوره من غير فيش؟")) return;
     try { await updateDoc(doc(db, "new_workers", e.target.dataset.fex), { fiche_exception: on, fiche_exception_at: serverTimestamp() }); }
     catch (err) { tell("ماتحفظش: " + err.message); }
     return;
@@ -1489,7 +1492,7 @@ function workersList() {
 function renderWorkers() {
   const list = workersList();
   $("w-count").textContent = `${fmt(list.length)} عامل` + (list.length > 100 ? " — بيظهر أول 100، ضيّق البحث" : "");
-  $("w-list").innerHTML = list.slice(0, 100).map(w => { const c = wSecCell(w); return `<tr><td>${esc(w.name)}</td><td>${esc(w.code)}</td><td>${esc(w.site)}</td>
+  $("w-list").innerHTML = list.slice(0, 100).map(w => { const c = wSecCell(w); return `<tr><td>${esc(w.name)}</td><td>${esc(w.code)}</td><td>${esc(siteAr(w.site))}</td>
     <td>${esc(typeLabel(w.type))}${w.edited ? ` <span class="amd">معدّل</span>` : ""}</td><td>${esc(w.job)}</td>
     <td>${c.sec ? esc(c.sec) : c.need ? `<span class="amd" style="color:#a32d2d;margin:0;">من غير قسم</span>` : ""}</td>
     <td><button class="btn sec small" data-w="${esc(w.code)}">تعديل</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">مفيش نتايج.</td></tr>`;
@@ -1559,7 +1562,7 @@ $("w-save")?.addEventListener("click", async () => {
   const o = await wOrd(site), secs = type === "مشي" ? [] : secsForJob(o, job), sec = $("w-sec").value, secNow = wSecOf(o, w);
   if (secs.length && !secs.includes(sec)) return show($("w-msg"), "err", "اختار القسم.");
   const secNew = secs.length && sec !== secNow ? sec : "";
-  if (sharqiaBad(w, type, site)) return show($("w-msg"), "err", "الشرقية للدخان: تقدر تغيّر الوظيفة أو تسجّل «مشي» بس — النوع والموقع مايتغيروش.");
+  const badBr = sharqiaBad(w, type, site); if (badBr) return show($("w-msg"), "err", badBr);
   if (type === w.type && job === w.job && site === w.site && !secNew) return show($("w-msg"), "info", "مفيش تغيير.");
   if (!$("w-from").value) return show($("w-msg"), "err", "اختار التاريخ.");
   $("w-save").disabled = true;
@@ -1606,7 +1609,8 @@ function swMode() {
     ? "لعامل الشرقية الجديد (الشرقية 2): كود الشرقية والوظيفة والمكان إجباري. لو الكود عليه طلب من رفع الحضور، الطلب ده نفسه بيتملي من هنا."
     : "لسواق سويفل الجديد بس: الموقع والوظيفة «كابتن سائق سويفل» والنوع أساسي.")
     + (hr ? " من حسابك الطلب بيتعتمد على طول، والكود بيطلع في «أكواد جديدة» (ولو كان شغال قبل كده بيرجع بكوده القديم)."
-      : " الطلب بيروح للـ HR في «اعتماد الحالات ← طلبات القوة»، والكود بيطلع بعد ما الـ HR يعتمده (ولو كان شغال قبل كده بيرجع بكوده القديم).");
+      : " الطلب بيروح للـ HR في «اعتماد الحالات ← طلبات القوة»، والكود بيطلع بعد ما الـ HR يعتمده (ولو كان شغال قبل كده بيرجع بكوده القديم).")
+    + " الفيش مش متابَع من هنا — اتأكد إنه عندك." + (sh ? "" : " خروج الكابتن: من «بيانات العمال» ← سويفل ← تعديل ← مشي.");
   $("sw-fhelp").innerHTML = sh
     ? "أو ارفع شيت فيه كذا عامل: أعمدة <b>كود الشرقية</b> و<b>الاسم</b> و<b>الرقم القومي</b> و<b>التليفون</b> و<b>أول يوم شغل</b> و<b>الوظيفة</b> و<b>المكان</b>. هتشوفهم قبل الإرسال."
     : "أو ارفع شيت فيه كذا كابتن: أعمدة <b>الاسم</b> و<b>رقم البطاقة</b> (أو الرقم القومي) و<b>رقم الهاتف</b> و<b>بداية عمل</b>. هتشوفهم قبل الإرسال، وكل واحد بيروح طلب لوحده.";
@@ -1838,7 +1842,7 @@ $("w-file")?.addEventListener("change", async e => {
       if (tRaw && !type) { problems.push(`سطر ${i + 2}: النوع "${tRaw}" مش معروف`); return; }
       const job = col(r, "الوظيفة") || cur.job, site = col(r, "الموقع") || cur.site;
       if (type !== "مشي" && !W_SITES.includes(site)) { problems.push(`سطر ${i + 2}: الموقع "${site}" مش من مواقع الحضور`); return; }
-      if (sharqiaBad(cur, type, site)) { problems.push(`سطر ${i + 2}: الشرقية للدخان — مسموح تغيير الوظيفة أو «مشي» بس`); return; }
+      const badBr = sharqiaBad(cur, type, site) || (cur.site === SWVL_SITE && type !== "مشي" && job !== cur.job ? "سويفل: مسموح «مشي» بس" : ""); if (badBr) { problems.push(`سطر ${i + 2}: ${badBr}`); return; }
       if (type !== "مشي" && type !== cur.type && !typeOk(site, type)) { problems.push(`سطر ${i + 2}: ${typeErr(site)}`); return; }
       if (type !== "مشي" && (job !== cur.job || site !== cur.site) && !jobOk(site, job)) { problems.push(`سطر ${i + 2}: الوظيفة "${job}" مش من قايمة الوظايف`); return; }
       if (type === cur.type && job === cur.job && site === cur.site) { same++; return; }
